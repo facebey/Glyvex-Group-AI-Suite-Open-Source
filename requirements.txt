@@ -3,7 +3,7 @@ uvicorn[standard]>=0.54.0
 python-multipart>=0.0.34
 pydantic>=2.14.4
 aiofiles>=25.1.0
-httpx>=0.28.1
+httpx>=0.29.0
 # [asyncio]: el engine de la app (y tests/conftest.py) usa
 # sqlalchemy.ext.asyncio, que requiere greenlet en todas las plataformas.
 # Sin el extra, en un venv limpio falla el import (verde solo si greenlet
