@@ -133,6 +133,35 @@ async def test_endpoints_list(client):
     assert "url" in data[0] and "status" in data[0]
 
 
+async def test_endpoints_includes_external_with_api_key(client, mock_llama_server):
+    # G3 rodaja 1: un servidor external adoptado aparece como endpoint con su
+    # key propagada, y _ping la envia: sin la key, un /v1/models protegido daría
+    # 401 y el endpoint saldría marcado "error" aunque funcione.
+    launch = await client.post(
+        "/api/launcher/launch",
+        json={
+            "model_id": "test-model",
+            "backend": "external",
+            "host": "127.0.0.1",
+            "port": 18080,
+            "api_key": "sekret-key",
+        },
+    )
+    assert launch.status_code == 200
+    process_id = launch.json()["process_id"]
+    set_models_auth("sekret-key")
+    try:
+        res = await client.get("/api/chat/endpoints")
+        assert res.status_code == 200
+        entry = next(e for e in res.json() if e["url"] == mock_llama_server)
+        assert entry["status"] == "ok"
+        assert entry["api_key"] == "sekret-key"
+        assert "external" in entry["name"]
+    finally:
+        await client.post(f"/api/launcher/stop/{process_id}")
+        set_models_auth(None)
+
+
 async def test_endpoint_models_proxy(client, mock_llama_server):
     # E4: el navegador no puede llamar /v1/models directo al endpoint (CORS);
     # el backend hace el fetch por él.

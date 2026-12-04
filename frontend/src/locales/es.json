@@ -186,6 +186,7 @@
   "chatSidebar": {
     "endpoint": "Endpoint",
     "endpointPlaceholder": "http://host:puerto",
+    "endpointPublicTag": "red pública",
     "use": "Usar",
     "model": "Modelo",
     "noModel": "(sin detectar)",
@@ -598,6 +599,28 @@
     "command": "Comando",
     "launching": "Lanzando…",
     "launch": "LAUNCH",
+    "engineRuntimeOption": "Runtime (llama.cpp local)",
+    "engineExternalOption": "Servidor externo",
+    "engineDefaultRecommended": "Runtime — recomendado y totalmente optimizado",
+    "engineAlternativeWarning": "Motor alternativo seleccionado: las funciones de optimización avanzada (flags de lanzamiento, Estimated VRAM, card de carga, vitales, especulación, visión, LoRA) no están disponibles con este motor — usa la configuración por defecto del propio motor. Para máxima performance, selecciona Runtime (llama.cpp local).",
+    "engineStrataNote": "Para máxima performance con modelos que caben en tu hardware usa el Runtime local. Strata es la alternativa funcional para modelos que no caben en tu GPU (nodo en red local).",
+    "extPanelTitle": "Servidor externo",
+    "extPort": "Puerto",
+    "extApiKeyHint": "Obligatoria si el servidor exige autenticación (nodos Strata).",
+    "extHostLocalHint": "Solo servidores de tu red local (loopback o LAN). Para tu propio server por hostname público, activá el permiso en Config → Red.",
+    "extConnect": "Conectar",
+    "extDisconnect": "Desconectar",
+    "extConnectFailed": "No se pudo contactar al backend.",
+    "extModels": "Modelos del servidor (seleccioná uno para adoptarlo)",
+    "extVitalsNote": "La Suite no inicia ni detiene este servidor: solo lo verifica y lo registra como endpoint.",
+    "detect": {
+      "title": "Motor detectado",
+      "connect": "Detectamos {{engine}} corriendo en {{host}} — Conectar",
+      "models": "{{count}} modelos",
+      "needPermission": "Detectamos {{engine}} corriendo en {{host}}. Para conectarlo, habilitá \"{{moduleLabel}}\" en Config → Red.",
+      "dismiss": "Descartar",
+      "recheck": "Volver a comprobar"
+    },
     "commandPanelTitle": "Comando de lanzamiento",
     "commandPreviewDesc": "Lo que se va a ejecutar con la config actual",
     "commandPreviewBuild": "(build detectada: {{build}})",
@@ -1032,6 +1055,7 @@
     }
   },
   "benchmark": {
+    "endpointPublicTag": "red pública",
     "judgeChips": {
       "recommended": "⭐ Qwen3-8B Q4 — recomendado",
       "light": "Agents-A1-4B — liviano",
@@ -1071,6 +1095,7 @@
     "step3": "Paso 3 — Parámetros",
     "modelLabel": "Modelo",
     "modelNamePh": "nombre del modelo",
+    "engineBaselineNote": "Estás comparando con un motor alternativo. Para medir la máxima performance de tu hardware, usa el Runtime llama.cpp local.",
     "customEndpointOption": "Otro endpoint (URL externa)",
     "apiKeyPh": "api key (opcional)",
     "advancedMode": "Modo avanzado",
@@ -1207,6 +1232,27 @@
       "section": "Perfil de hardware",
       "cpuCores": "Núcleos CPU"
     },
+    "network": {
+      "section": "Red",
+      "allowExternal": "Permitir endpoints fuera de la red local",
+      "allowExternalHint": "Modo avanzado. Por defecto la Suite solo conecta servidores de tu red: tu PC o un nodo como Strata en tu LAN. Actívalo solo si confiás en tu propio server accesible por un nombre público — el tráfico saldría de tu red. Luego habilitá el uso módulo por módulo.",
+      "modulesIntro": "El permiso se aplica módulo por módulo: sin marcar uno, ese módulo sigue conectado solo a tu red local.",
+      "module": {
+        "chat": {
+          "label": "Chat con servidores externos",
+          "hint": "Permite que el Chat hable con servidores adoptados fuera de tu red."
+        },
+        "benchmark": {
+          "label": "Benchmark contra servidores externos",
+          "hint": "Permite medir rendimiento contra servidores fuera de tu red (medirá también su latencia)."
+        },
+        "launcher": {
+          "label": "Adoptar servidores externos en el Launcher",
+          "hint": "Permite registrar servidores OpenAI-compatible accesibles fuera de tu red."
+        }
+      },
+      "localNote": "El guard de red se aplica en cada conexión en cualquier modo: los endpoints fuera de tu red quedan marcados y su uso queda bajo tu responsabilidad."
+    },
     "appPrefs": {
       "section": "Preferencias de la app",
       "port": "Puerto",
@@ -1315,15 +1361,25 @@
       "outdatedDelta": "Delta de tamaño: {{delta}} MB",
       "update": "Actualizar runtime",
       "keepPrevious": "Conservar build anterior (rollback)",
+      "buildsTitle": "Builds de runtime disponibles en disco",
+      "buildOfficialTag": "oficial",
+      "useBuild": "Usar esta build",
+      "pinError": "No se pudo cambiar la build del runtime",
+      "rollbackActive": "Rollback activo: estás usando la build {{pin}} en lugar de la oficial {{official}}.",
+      "rollbackOfficialMissing": "La build oficial {{pin}} no está instalada: Reinstalar la descarga y devuelve al runtime probado.",
       "uninstall": "Desinstalar",
       "uninstallConfirm": "¿Desinstalar el runtime gestionado? Se borra la copia local. Usá modo experto (binary_path en Backends) para apuntar a tu binario.",
       "unsupported": "El runtime embebido soporta Windows x64 y Linux x64 en v1. Configurá un binario propio en Backends (modo experto)."
     },
     "title": "Config",
     "backends": {
+      "recommendedEngine": "Motor recomendado",
       "section": "Backends",
       "binaryPath": "{{name}} — ruta del binario"
     },
+    "backendRecommendedBadge": "Recomendado — optimizado",
+    "backendDeprecatedNote": "Deprecado desde la 0.20.0: la Suite dejará de iniciar y gestionar este motor como proceso propio. Tus modelos siguen siendo usables: levantá el motor con tu modelo cargado y conectalo desde el Launcher como servidor externo (usa la configuración propia de ese motor).",
+    "backendStrataNote": "Servidor externo / Strata: opcional para modelos que no caben en tu hardware (nodo en red local). Se adopta desde el Launcher.",
     "browseFile": "Elegir archivo…",
     "browseDirs": "Elegir carpeta(s)…"
   },
@@ -1384,6 +1440,8 @@
     "hint": "La aplicación se actualizó mientras la estabas usando. Recargando con la nueva versión.",
     "manual": "La aplicación se actualizó mientras la usabas",
     "manualHint": "Recargá para continuar con la nueva versión.",
-    "reload": "Recargar"
+    "reload": "Recargar",
+    "pageError": "La página falló al cargar",
+    "pageErrorHint": "Ocurrió un error interno de la aplicación (no es una actualización de versión). Recargá para intentar de nuevo; si persiste, revisá la consola del navegador."
   }
 }

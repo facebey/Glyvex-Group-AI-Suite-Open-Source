@@ -37,6 +37,7 @@ import json
 import logging
 import os
 import platform
+import re
 import shutil
 import tarfile
 import zipfile
@@ -301,22 +302,78 @@ ACCEL_SOURCES: dict[str, list[dict]] = {
 _downloading = False
 
 
+def _managed_dir(pin: str) -> Path:
+    return DATA_DIR / "runtime" / f"llama.cpp-{pin}"
+
+
+def official_runtime_dir() -> Path:
+    """Dir del pin oficial (hardcodeado por release vía RUNTIME_PIN). Es SIEMPRE
+    el destino del download: un rollback redirige qué build se USA, nunca qué
+    build se instala (RT-13)."""
+    return _managed_dir(RUNTIME_PIN)
+
+
+# Formato de pin: 'b' + dígitos. El valor viene de config.json (POST /api/config
+# acepta patches abiertos) y se arma en un nombre de directorio: sin este guard
+# un "../.." o un "b1/../../x" podría escapar de runtime/.
+_PIN_RE = re.compile(r"b\d{4,7}")
+
+
+def get_pin_override() -> str:
+    """(RT-13) Pin de rollback configurado (runtime.pin_override). '' si no hay
+    override o el valor no tiene formato de pin. Que el override sea "válido de
+    uso" es otra cosa: active_pin() exige además su binario en disco."""
+    try:
+        from config import get_runtime_pin_override
+        raw = (get_runtime_pin_override() or "").strip()
+    except Exception:
+        # Sin config legible no hay override: el runtime debe funcionar igual.
+        return ""
+    if not raw or raw == RUNTIME_PIN or not _PIN_RE.fullmatch(raw):
+        return ""
+    return raw
+
+
+def _build_ready(d: Path) -> bool:
+    """Una build gestionada está usable: la dir existe con el binario de la
+    plataforma (los probes/flags del launcher ya protegen compatibilidades)."""
+    try:
+        return (d / BINARY_NAME).is_file()
+    except OSError:
+        return False
+
+
+def active_pin() -> str:
+    """Pin realmente en vigor en esta instancia (RT-13): el override configurado
+    si su binario está en disco; si no, el oficial. Es una desviación explícita
+    y visible — el pin oficial de la app NUNCA cambia por un rollback; status lo
+    reporta junto al oficial (official_pin/active_pin) y la UI lo pinta."""
+    override = get_pin_override()
+    if override and _build_ready(_managed_dir(override)):
+        return override
+    return RUNTIME_PIN
+
+
 def runtime_dir() -> Path:
-    return DATA_DIR / "runtime" / f"llama.cpp-{RUNTIME_PIN}"
+    """Dir de la build gestionada ACTIVA (pin oficial o rollback vigente). El
+    download instala en official_runtime_dir(); resolve_binary(), el status y la
+    UI usan esta."""
+    return _managed_dir(active_pin())
 
 
 def _orphaned_runtime_dirs() -> list[Path]:
-    """Builds gestionadas anteriores bajo runtime/ (llama.cpp-*) que NO son la
-    del pin activo. Un bump de pin deja la dir vieja huérfana y duplica el disco
-    (~700 MB); el download las borra por defecto (reemplazo). No toca stt/tts ni
+    """Builds gestionadas bajo runtime/ (llama.cpp-*) que NO son la del pin
+    oficial ni la activa (RT-13): ninguna de las dos puede quedar huérfana. La
+    limpieza tras un download aplica la política de retención
+    (runtime.keep_previous_builds — ver download_runtime). No toca stt/tts ni
     los temporales de descarga (.download-*)."""
     root = DATA_DIR / "runtime"
     if not root.exists():
         return []
-    current = runtime_dir().name
+    keep = {official_runtime_dir().name, runtime_dir().name}
     return [
         p for p in root.iterdir()
-        if p.is_dir() and p.name.startswith("llama.cpp-") and p.name != current
+        if p.is_dir() and p.name.startswith("llama.cpp-") and p.name not in keep
     ]
 
 
@@ -481,8 +538,10 @@ def _accel_flavor_from_catalog(source_id: str | None) -> str | None:
     return None
 
 
-def _read_meta() -> dict | None:
-    path = runtime_dir() / META_FILENAME
+def _read_meta(target: Path | None = None) -> dict | None:
+    """Meta de una build gestionada: la ACTIVA por defecto; con `target` se lee
+    la de otra dir (p. ej. la oficial mientras hay un rollback vigente, RT-13)."""
+    path = (target if target is not None else runtime_dir()) / META_FILENAME
     if not path.exists():
         return None
     try:
@@ -499,19 +558,61 @@ def _dir_size_mb(path: Path) -> float | None:
 
 
 def _previous_builds() -> list[dict]:
-    """Builds gestionadas anteriores (llama.cpp-*) con su pin y tamaño: la base
-    del estado "outdated" (RT-12) — el pin actual no está descargado pero queda
-    una build vieja en disco que se puede conservar (rollback) o reemplazar."""
-    return [
-        {"pin": p.name.removeprefix("llama.cpp-"), "size_mb": _dir_size_mb(p)}
-        for p in _orphaned_runtime_dirs()
-    ]
+    """Builds gestionadas disponibles para seleccionar (RT-13), con su pin,
+    tamaño, flavor y fecha (meta): la base del estado "outdated" (RT-12) y del
+    selector de rollback de la UI. Incluye los huérfanos y —cuando hay un
+    rollback vigente— también la build OFICIAL instalada: 'volver a la oficial'
+    es una opción más del mismo selector (su disponibilidad además se sinaliza
+    por separado vía official_state). Ordenadas de más nueva a más vieja: la
+    candidate natural para revertir es la anterior al pin actual."""
+    entries = []
+    for p in _orphaned_runtime_dirs():
+        meta = None
+        try:
+            meta_path = p / META_FILENAME
+            if meta_path.exists():
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            meta = None
+        meta = meta or {}
+        entries.append({
+            "pin": p.name.removeprefix("llama.cpp-"),
+            "size_mb": _dir_size_mb(p),
+            # Flavor para el badge de la lista: manda el escrito al instalar;
+            # metas viejas se derivan del catálogo; sin dato → None (sin badge).
+            "flavor": meta.get("accel_flavor") or _accel_flavor_from_catalog(
+                meta.get("accel_source")),
+            "date": meta.get("date"),
+        })
+    if active_pin() != RUNTIME_PIN and _build_ready(official_runtime_dir()):
+        meta = _read_meta(official_runtime_dir()) or {}
+        entries.append({
+            "pin": RUNTIME_PIN,
+            "size_mb": _dir_size_mb(official_runtime_dir()),
+            "flavor": meta.get("accel_flavor") or _accel_flavor_from_catalog(
+                meta.get("accel_source")),
+            "date": meta.get("date"),
+        })
+    entries.sort(key=lambda e: e["date"] or "", reverse=True)
+    return entries
 
 
 def runtime_status() -> dict:
-    """Estado del runtime gestionado (para GET /api/runtime/status y UI)."""
+    """Estado del runtime gestionado ACTIVO (para GET /api/runtime/status y UI).
+    (RT-13) `pin`/`official_pin` = el pin oficial de la release; `active_pin` =
+    el que realmente corre (distinto solo con un rollback vigente); la build en
+    uso se identifica además por `build`. `official_state` informa si la build
+    oficial está instalable cuando hay rollback (la UI ofrece 'volver a la
+    oficial' o descargar)."""
+    active = active_pin()
+    override = active if active != RUNTIME_PIN else None
     status = {
         "pin": RUNTIME_PIN,
+        "official_pin": RUNTIME_PIN,
+        "active_pin": active,
+        "pin_override": override,
+        "rollback": override is not None,
+        "official_state": None,
         "state": "missing",
         "binary_path": None,
         "build": None,
@@ -537,7 +638,7 @@ def runtime_status() -> dict:
     if binary.exists():
         status["state"] = "ready"
         status["binary_path"] = str(binary)
-        status["build"] = (meta or {}).get("build", RUNTIME_PIN)
+        status["build"] = (meta or {}).get("build", active)
         status["source"] = (meta or {}).get("source")
         status["accel"] = (meta or {}).get("accel")
         # Qué fuente de aceleración quedó instalada (B2): la UI la usa para el
@@ -552,6 +653,18 @@ def runtime_status() -> dict:
         status["accel_error"] = (meta or {}).get("accel_error")
         status["cuda_note"] = (meta or {}).get("cuda_note")
         status["size_mb"] = _dir_size_mb(d)
+        # (RT-13) Con la build activa lista, el inventario del resto de builds
+        # en disco SIEMPRE se expone: es el selector de rollback de la UI.
+        status["previous_builds"] = _previous_builds()
+        if override is not None:
+            od = official_runtime_dir()
+            if _build_ready(od):
+                status["official_state"] = "ready"
+            else:
+                ometa = _read_meta(od)
+                status["official_state"] = (
+                    "error" if ometa and ometa.get("state") == "error" else "missing"
+                )
     elif meta and meta.get("state") == "error":
         status["state"] = "error"
         status["error"] = meta.get("error")
@@ -698,7 +811,8 @@ def resolve_binary(expert_path: str | None = None) -> str | None:
     """Cascada de resolución del binario de inferencia.
 
     1. binary_path del modo experto (gana siempre, como hoy).
-    2. Runtime gestionado, si el binario está en su lugar.
+    2. Runtime gestionado ACTIVO — pin oficial o rollback vigente (RT-13) — si
+       el binario está en su lugar.
     3. None → el llamador decide (400 con code runtime_missing, ver RT-2).
     """
     if expert_path:
@@ -710,12 +824,38 @@ def resolve_binary(expert_path: str | None = None) -> str | None:
 
 
 def reset_runtime() -> bool:
-    """Borra el runtime gestionado (reinstala = reset + download)."""
+    """Borra el runtime gestionado ACTIVO (reinstala = reset + download). Con un
+    rollback vigente borra la build en uso; el override queda huérfano y
+    active_pin() degrada al oficial hasta que el usuario elija otra vez (RT-13)."""
     d = runtime_dir()
     if not d.exists():
         return False
     shutil.rmtree(d)
     return True
+
+
+def set_runtime_pin(pin: str | None) -> dict:
+    """(RT-13) Aplica o limpia el pin de rollback (runtime.pin_override). El
+    rollback NO descarga: solo puede apuntar a una build ya instalada en disco.
+    None o '' (o el propio pin oficial) = volver al oficial. Lanza ValueError
+    con el motivo (la API lo traduce a 422). Persiste en config y devuelve el
+    nuevo status; el save() async lo llama la capa API."""
+    raw = (pin or "").strip()
+    from config import config as app_config
+    if not raw or raw == RUNTIME_PIN:
+        app_config.set("runtime.pin_override", "")
+        logger.info("rollback de runtime limpiado: se usa el oficial %s", RUNTIME_PIN)
+        return runtime_status()
+    if not _PIN_RE.fullmatch(raw):
+        raise ValueError("Formato de pin inválido (se espera algo como 'b12359')")
+    if not _build_ready(_managed_dir(raw)):
+        raise ValueError(
+            f"No hay una build instalada para {raw}: el rollback solo puede "
+            "apuntar a una build ya descargada"
+        )
+    app_config.set("runtime.pin_override", raw)
+    logger.info("rollback de runtime: se usa %s (oficial %s)", raw, RUNTIME_PIN)
+    return runtime_status()
 
 
 def _extract_zip(zip_path: Path, target: Path) -> None:
@@ -861,8 +1001,11 @@ async def _download_stage(
         )
 
 
-def _write_meta(meta: dict) -> None:
-    d = runtime_dir()
+def _write_meta(meta: dict, target: Path | None = None) -> None:
+    """Meta de una build gestionada: la ACTIVA por defecto; el download pasa su
+    target (la dir oficial) para que el error/éxito de una descarga quede en la
+    build que descargó, no en un rollback activo que no participó (RT-13)."""
+    d = target if target is not None else runtime_dir()
     d.mkdir(parents=True, exist_ok=True)
     (d / META_FILENAME).write_text(
         json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8"
@@ -921,7 +1064,10 @@ async def download_runtime(
         # Etapa 1: motor base.
         base_files = _platform_files(base["files"])
         await _download_stage(base_files, work, on_progress, 0.0, 50.0)
-        target = runtime_dir()
+        # (RT-13) El download SIEMPRE construye la build OFICIAL, aunque haya
+        # un rollback vigente: el rollback redirige qué build se usa, no qué
+        # build se instala. La meta de éxito/error va en esa dir.
+        target = official_runtime_dir()
         if target.exists():
             shutil.rmtree(target)
         target.mkdir(parents=True, exist_ok=True)
@@ -983,13 +1129,26 @@ async def download_runtime(
             "files": [Path(s["url"]).name for s in base_files]
                      + ([Path(s["url"]).name for s in _platform_files(accel["files"])]
                         if accel else []),
-        })
+        }, target)
         shutil.rmtree(work, ignore_errors=True)
+        # (RT-13) Retención de builds anteriores. keep_previous=True (param de
+        # RT-12, Fase A de un bump) conserva TODAS. Por defecto se aplica
+        # runtime.keep_previous_builds (default 1): sobrevive la build anterior
+        # MÁS RECIENTE como baseline del rollback; lo que pase el cap se borra
+        # (comportamiento legado con cap 0). Nunca se toca la dir oficial ni la
+        # activa: no son huérfanas (ver _orphaned_runtime_dirs).
         if not keep_previous:
-            for orphan in _orphaned_runtime_dirs():
+            from config import get_runtime_keep_previous_builds
+            keep_n = get_runtime_keep_previous_builds()
+            orphans = _orphaned_runtime_dirs()
+            orphans.sort(
+                key=lambda p: (_read_meta(p) or {}).get("date") or "",
+                reverse=True,
+            )
+            for orphan in orphans[keep_n:]:
                 logger.info(
-                    "build anterior %s reemplazada por %s (cleanup de huérfanos)",
-                    orphan.name, RUNTIME_PIN,
+                    "build anterior %s descartada por retención (keep_previous_builds=%d)",
+                    orphan.name, keep_n,
                 )
                 shutil.rmtree(orphan, ignore_errors=True)
         logger.info(
@@ -1003,13 +1162,15 @@ async def download_runtime(
         return runtime_status()
     except BaseException as exc:
         shutil.rmtree(work, ignore_errors=True)
+        # La meta de error va en la dir OFICIAL: es lo que se intentó instalar.
+        # Si hay un rollback activo, su build no se contamina (RT-13).
         _write_meta({
             "pin": RUNTIME_PIN,
             "state": "error",
             "error": str(exc),
             "source": base["id"],
             "date": datetime.now(timezone.utc).isoformat(),
-        })
+        }, official_runtime_dir())
         logger.error("descarga de runtime falló: %s", exc)
         raise
     finally:

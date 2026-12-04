@@ -1,4 +1,11 @@
 fastapi>=0.165.0
+# Cap temporal (2026-12-04): opentelemetry-api 1.46.0 (publicado hoy 17:20 UTC) cambió
+# la firma de opentelemetry._logs.get_logger y la telemetry ASGI integrada de
+# fastapi 0.165.1 la sigue llamando con la firma antigua → TypeError/500 en TODO
+# request con install fresca (fastapi/fastapi#16871; mismo fix en headroom,
+# kube-agents, unsloth). El venv local (otel 1.45.1) y los bundles ya construidos no
+# se ven afectados. Retirar este cap cuando fastapi u opentelemetry publiquen el fix.
+opentelemetry-api<1.46
 uvicorn[standard]>=0.54.0
 python-multipart>=0.0.34
 pydantic>=2.14.4

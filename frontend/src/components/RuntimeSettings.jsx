@@ -11,7 +11,7 @@ import {
 import { useTranslation } from "react-i18next";
 import Section from "./ui/Section.jsx";
 import { consumeSSE } from "../lib/sse.js";
-import { sizeDeltaMb, formatDeltaMb, runtimeSizeMb, accelOffered, accelChoiceFromSource } from "../lib/runtimeSize.js";
+import { sizeDeltaMb, formatDeltaMb, runtimeSizeMb, accelOffered, accelChoiceFromSource, accelFlavorLabel } from "../lib/runtimeSize.js";
 
 /**
  * Card "Runtime" de Config (RT-5). Mantiene el mismo orden de vistas que el
@@ -23,6 +23,7 @@ export default function RuntimeSettings({ expertBinary }) {
   const [dl, setDl] = useState(null);
   const [resetting, setResetting] = useState(false);
   const [keepPrevious, setKeepPrevious] = useState(false);
+  const [pinBusy, setPinBusy] = useState(false);
   const abortRef = useRef(null);
 
   async function fetchStatus() {
@@ -112,6 +113,30 @@ export default function RuntimeSettings({ expertBinary }) {
     }
   }
 
+  async function handlePin(pin) {
+    // (RT-13) Rollback: POST /api/runtime/pin aplica una build YA instalada
+    // (o la oficial, que el backend normaliza a "sin override"). No descarga.
+    setPinBusy(true);
+    setDl(null);
+    try {
+      const res = await fetch("/api/runtime/pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail || t("config.runtime.pinError"));
+      }
+      const data = await res.json();
+      setRuntime(data.status);
+    } catch (err) {
+      setDl({ phase: "error", error: err.message });
+    } finally {
+      setPinBusy(false);
+    }
+  }
+
   async function handleUninstall() {
     if (!window.confirm(t("config.runtime.uninstallConfirm", { pin: runtime?.pin }))) return;
     setResetting(true);
@@ -168,6 +193,57 @@ export default function RuntimeSettings({ expertBinary }) {
   // oculta (build anterior de tamaño desconocido).
   const prevBuild = runtime.previous_builds?.[0];
   const deltaText = formatDeltaMb(sizeDeltaMb(sizeMb, prevBuild?.size_mb, keepPrevious));
+  // (RT-13) active_pin es la build realmente en vigor (difiere de `pin` solo
+  // con un rollback vigente). previous_builds es la lista del selector: huérfanos
+  // + la oficial cuando está instalada y en uso hay otra.
+  const activePin = runtime.active_pin ?? runtime.pin;
+  const rollback = runtime.rollback === true;
+  const builds = runtime.previous_builds ?? [];
+  // Selector RT-13: lista de builds instaladas (incluida la oficial cuando hay
+  // un rollback y está en disco). 'Usar esta build' aplica el pin sin descargar
+  // nada. Se comparte entre las vistas ready y outdated: en outdated permite
+  // seguir usando la build existente en lugar de descargar la oficial.
+  const buildsBlock =
+    builds.length > 0 ? (
+      <div className="space-y-1.5">
+        <p className="text-xs font-medium text-glyvex-muted">
+          {t("config.runtime.buildsTitle")}
+        </p>
+        <ul className="space-y-1.5">
+          {builds.map((b) => {
+            const flavor = accelFlavorLabel(b.flavor);
+            const isOfficial = b.pin === runtime.pin;
+            return (
+              <li key={b.pin} className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-mono text-glyvex-text">{b.pin}</span>
+                {isOfficial && (
+                  <span className="px-1.5 py-0.5 rounded border border-glyvex-border-soft text-glyvex-muted">
+                    {t("config.runtime.buildOfficialTag")}
+                  </span>
+                )}
+                {flavor && <span className="text-glyvex-muted">{flavor}</span>}
+                {typeof b.size_mb === "number" && (
+                  <span className="text-glyvex-muted">{b.size_mb} MB</span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handlePin(b.pin)}
+                  disabled={pinBusy}
+                  className="px-2 py-1 rounded-md border border-glyvex-border-soft text-glyvex-muted hover:text-glyvex-text hover:bg-glyvex-card disabled:opacity-50"
+                >
+                  {t("config.runtime.useBuild")}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {rollback && runtime.official_state !== "ready" && (
+          <p className="text-xs text-glyvex-muted">
+            {t("config.runtime.rollbackOfficialMissing", { pin: runtime.pin })}
+          </p>
+        )}
+      </div>
+    ) : null;
 
   let view;
   if (expertBinary) view = "expert";
@@ -184,15 +260,20 @@ export default function RuntimeSettings({ expertBinary }) {
         <div className="space-y-3">
           <div className="flex items-center gap-2 text-sm font-medium">
             <CheckCircle2 size={18} className="text-emerald-400 shrink-0" />
-            {t("config.runtime.ready", { pin: runtime.pin })}
+            {t("config.runtime.ready", { pin: activePin })}
           </div>
           <p className="text-xs text-glyvex-muted">
             {t("config.runtime.readySub", {
-              pin: runtime.pin,
+              pin: activePin,
               size: runtime.size_mb ?? runtimeSizeMb(runtime.gpu_family),
               source: runtime.source,
             })}
           </p>
+          {rollback && (
+            <p className="text-xs text-amber-400">
+              {t("config.runtime.rollbackActive", { pin: activePin, official: runtime.pin })}
+            </p>
+          )}
           {offerAccel && !runtime.accel && (
             <p className="text-xs text-amber-400">{t("config.runtime.degraded")}</p>
           )}
@@ -217,6 +298,7 @@ export default function RuntimeSettings({ expertBinary }) {
               })}
             </p>
           )}
+          {buildsBlock}
           <div className="flex gap-2">
             <button
               type="button"
@@ -304,6 +386,7 @@ export default function RuntimeSettings({ expertBinary }) {
               {t("config.runtime.outdatedDelta", { delta: deltaText })}
             </p>
           )}
+          {buildsBlock}
           <button
             type="button"
             onClick={() => handleDownload(keepPrevious)}

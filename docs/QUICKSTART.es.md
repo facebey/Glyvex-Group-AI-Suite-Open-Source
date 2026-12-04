@@ -96,6 +96,42 @@ pasos y checkmarks en vivo:
 4. **Chatear** — en `/` el endpoint del modelo lanzado aparece en el selector;
    escribí y la respuesta llega en streaming.
 
+## 4. CLI headless (opcional)
+
+Un cliente de terminal de la misma API local — útil por SSH a una máquina con
+la Suite corriendo y para scripting. Requiere la Suite ya en marcha y no
+agrega nada a instalar: corre desde la raíz del repo con el mismo Python del
+backend.
+
+```bash
+python -m backend.cli doctor          # ¿backend accesible? ¿qué runtime? ¿qué hardware?
+python -m backend.cli models scan --dir D:\Models
+python -m backend.cli models list
+python -m backend.cli launch <model_id> --ctx 8192 --dry-run   # previsualiza el comando sin lanzar
+python -m backend.cli launch <model_id> --extra-args "--ctx-size 8192" --dry-run   # canal experimental
+python -m backend.cli status
+python -m backend.cli logs <process_id> --follow
+python -m backend.cli stop --all
+python -m backend.cli bench run --prompt "Decime hola" --endpoint http://127.0.0.1:8080
+```
+
+Todos los comandos aceptan `--json` (salida cruda para scripts) y
+`--base-url` para apuntar a otra instancia. Orden de resolución del default:
+`--base-url` > env `GLYVEX_CLI_BASE_URL` > env `GLYVEX_HOST`/`GLYVEX_PORT` >
+`http://127.0.0.1:7981`. Exit codes para scripting: `0` OK, `2` petición
+fallida (se imprime el `detail` de la API), `3` backend inaccesible
+(verificá con `doctor`).
+
+`--extra-args "..."` en `launch` es el canal experimental (EXP-1): long-flags
+`--...` que la Suite aún no modela como campo, emitidos al final del comando (pisean
+al equivalente del builder) y filtrados por las capacidades de la build — un flag
+desconocido se descarta y se reporta, nunca rompe el arranque. Detalle en
+[`docs/LAUNCH-FLAGS.es.md`](LAUNCH-FLAGS.es.md).
+
+La Etapa 1 cubre diagnóstico, modelos, launch/status/stop/logs, endpoints y
+benchmarks. El chat y la edición de config siguen siendo de la GUI por
+diseño; una TUI con vitales en vivo queda para una etapa posterior.
+
 ## Siguiente
 
 - [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) — cómo se conectan backend y

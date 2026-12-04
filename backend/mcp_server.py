@@ -400,7 +400,11 @@ async def launch_model(
     modelo los tiene). Un prefight de VRAM rechaza el lanzamiento si la
     estimación no cabe en la GPU real o configurada; force=true lo permite
     igual y reporta el prefight. NO espera a que termine la carga: consulta
-    suite_status hasta ver el process_id en estado 'running'."""
+    suite_status hasta ver el process_id en estado 'running'.
+    Nota (G3): una plantilla cuyo backend sea ollama o lm_studio está deprecada:
+    este ciclo lanza igual y el resultado trae el campo 'deprecation' con el
+    aviso; en una versión futura ese backend dejará de existir (los motores
+    siguen disponibles adoptándose como servidor externo desde el Launcher)."""
     cfg, entry = await _build_launch_config(model_id, template, overrides)
     preflight = await _preflight_launch_vram(cfg, model_id)
     if preflight and preflight["blocked"] and not force:
@@ -433,6 +437,10 @@ async def launch_model(
         "applied_config": {k: applied[k] for k in _LAUNCH_REPORT_KEYS},
         "vram_preflight": preflight,
     }
+    if info.deprecation:
+        # G3 rodaja (c): plantillas con backend ollama/lm_studio deprecadas — el
+        # agente debe poder verlo, no solo el log del backend.
+        result["deprecation"] = info.deprecation
     if info.state != "running":
         # La carga de un modelo tarda minutos: bloquear aquí cortaría el hilo
         # del agente; la polling de suite_status es el contrato acordado.

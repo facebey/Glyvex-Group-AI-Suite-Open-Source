@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { createBrowserRouter, RouterProvider, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { createBrowserRouter, RouterProvider, NavLink, Outlet, useLocation, useNavigate, useRouteError } from "react-router-dom";
 import {
   MessageSquare, Rocket, Gauge, Activity, FileBarChart, Settings,
   CheckCircle2, Circle, Palette, Cpu, Download, Loader2, AlertTriangle, ExternalLink as ExternalLinkIcon,
@@ -331,8 +331,14 @@ function isStaleChunkError(error) {
   );
 }
 
-function ChunkReloadError({ error }) {
+function ChunkReloadError() {
   const { t } = useTranslation();
+  // errorElement no pasa props en React Router: el error real solo se obtiene
+  // con useRouteError(). Con el viejo ({ error }) siempre llegaba undefined, la
+  // detección stale-chunk nunca se activaba y todo error se mostraba como
+  // "Actualizando la aplicación…".
+  const routeError = useRouteError();
+  const error = new Error(String(routeError?.message ?? routeError?.data ?? routeError ?? ""));
   const [manual, setManual] = useState(false);
   useEffect(() => {
     if (!isStaleChunkError(error)) return;
@@ -354,6 +360,31 @@ function ChunkReloadError({ error }) {
     const timer = setTimeout(() => window.location.reload(), 1500);
     return () => clearTimeout(timer);
   }, [error]);
+  // Error ajeno a chunks (p. ej. un TypeError dentro de una página lazy): no lo
+  // disfrazar de "Actualizando la aplicación" — mostrar el error real. Sin esto,
+  // un bug de código queda escondido detrás del spinner de "updating" y el QA lo
+  // reporta como problema de versiones (pasó con los perms undefined de rodaja-b).
+  if (!isStaleChunkError(error)) {
+    return (
+      <div className="flex items-center justify-center py-24">
+        <div className="max-w-md w-full bg-glyvex-card border border-glyvex-border rounded-lg p-6 text-center space-y-3">
+          <AlertTriangle size={28} className="mx-auto text-red-400" />
+          <h2 className="text-lg font-semibold">{t("chunkError.pageError")}</h2>
+          <p className="text-xs font-mono text-glyvex-muted break-all">
+            {String(error?.message || error || "")}
+          </p>
+          <p className="text-sm text-glyvex-muted">{t("chunkError.pageErrorHint")}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium border border-glyvex-accent/40 bg-glyvex-accent/15 text-glyvex-accent hover:bg-glyvex-accent/25"
+          >
+            {t("chunkError.reload")}
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex items-center justify-center py-24">
       <div className="max-w-md w-full bg-glyvex-card border border-glyvex-border rounded-lg p-6 text-center space-y-3">

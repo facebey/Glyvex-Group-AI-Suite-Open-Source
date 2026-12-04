@@ -5,7 +5,158 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 Versionado: semántico `X.Y.Z` (ver README, sección "Versionado").
 
-## [Unreleased]
+## [0.18.0] — 2026-12-04
+
+### Agregado
+- **Rollback de runtime (RT-13)**: la tarjeta Config → Runtime lista todas las
+  builds gestionadas en disco (la oficial + las anteriores conservadas, con
+  flavor y tamaño) y permite ejecutar una build ya descargada en lugar de la
+  pinneada. `POST /api/runtime/pin` cambia entre builds instaladas sin descargar
+  nada (`{"pin": null}` vuelve a la oficial); `/api/runtime/status` ahora
+  reporta `official_pin`, `active_pin`, `pin_override`, `rollback` y
+  `official_state`, así la UI siempre muestra qué build está corriendo realmente.
+- **Motores externos (G3, rodaja 1)**: el Launcher gana un backend `external`
+  que **adopta** servidores OpenAI-compatible ya levantados (un nodo Strata en
+  la LAN, Ollama, LM Studio, vLLM). La Suite nunca los lanza ni los mata: los
+  adopta por URL con API key y selector de modelo. El selector de motor es
+  ahora **honesto**: muestra qué backend es realmente cada endpoint, la
+  justificación de la jerarquía (el runtime embebido va primero) y cuándo
+  conviene un servidor externo. `/api/chat/endpoints` propaga la `api_key` y
+  el backend de origen de cada endpoint.
+- **Guard de red local (netguard)**: nuevo toggle en Config. Con ON (el
+  default), la Suite solo conecta servidores de tu propia red local; un
+  endpoint cuyo host es público se marca como "fuera de tu red" y se rechaza
+  honestamente en Chat/Benchmark (422 con explicación) en vez de convertirse
+  en silencio en una medición de latencia de internet.
+- **Toggles de red por módulo (G3, rodajas a + b)**: al switch maestro se le
+  suman switches independientes para Chat, Benchmark y Launcher, de modo que
+  cada módulo puede adoptar servidores externos por separado (con el maestro
+  ON como prerrequisito). Con el toggle de un módulo en OFF, su UI externa se
+  oculta: los campos de motor/endpoint aparecen solo donde el checkbox está
+  habilitado.
+- **Auto-detección de motores (G3, rodaja 2)**: el Launcher detecta de forma
+  pasiva un motor conocido ya escuchando en tu máquina (Ollama, LM Studio)
+  mediante una comprobación de solo lectura `GET /api/launcher/detected-engines` —
+  un único intento corto contra el `/v1/models` de cada motor, sin reintentos,
+  sin lanzar ni matar nada. Si uno responde, aparece una card discreta bajo el
+  selector de motor: «Detectamos Ollama corriendo en 127.0.0.1:11434 —
+  Conectar»; hacer click solo prellena la card de motor External (adoptar
+  sigue siendo tu click). Con el permiso de red del Launcher en OFF, es un
+  aviso suave que dirige a Config → Red. La detección nunca escribe config ni
+  registra endpoints, y sin ningún motor escuchando no muestra UI alguna.
+- **CLI headless (G8, Etapa 1)**: `python -m backend.cli` desde la raíz del repo —
+  un cliente HTTP puro de la misma API local (cero endpoints nuevos, cero
+  dependencias nuevas, ningún binario nuevo en el pipeline de build). Comandos:
+  `doctor` (backend + runtime pinneado + hardware), `models list|scan` (con
+  filtro `--kind` y `--dir`), `launch <id>` (`--ctx/--spec/--draft/--template/--gpu`,
+  `--backend external --host`, `--dry-run` previsualiza el comando exacto vía
+  `preview-command`), `status`, `stop [--all]`, `logs [--follow] [--file]
+  [--tail]`, `endpoints list` y `bench run|history|show|report -o` (un
+  `--prompt "..."` crea un prompt set efímero `cli-*`). Todos aceptan `--json`
+  para scripts; exit codes 0/2/3 (OK / petición fallida con el `detail` de la
+  API impreso / backend inaccesible); resolución de base-URL
+  `--base-url` > `GLYVEX_CLI_BASE_URL` > `GLYVEX_HOST`/`GLYVEX_PORT` > default.
+  Chat y edición de config siguen siendo de la GUI por diseño (ver docs/QUICKSTART).
+- **Canal experimental de lanzamiento (EXP-1)**: `LaunchConfig.extra_args` permite
+  pasar a `llama-server` flags que la Suite aún no modela como campo, sin esperar
+  a que la app los adopte. Se emiten **al final del comando** (también en modo
+  automático): en llama.cpp un flag repetido gana por última ocurrencia, así un
+  arg experimental pisea a su equivalente del builder. Sin lista blanca propia —
+  el filtro real es el probe de capacidades: un flag que la build no conoce se
+  descarta y se reporta en preview/logs, nunca un arranque roto. Límites: solo
+  long-flags `--...` con su valor, máximo 20 tokens, y no se puede redefinir lo
+  que la app gestiona (`--model/--port/--host/--api-key/--metrics/--verbosity/
+  --log-file/--chat-template*` → 422). En el CLI: `launch --extra-args "..."`.
+  La otra mitad del canal (build alternativa) ya existía vía RT-13. Sin endpoints
+  nuevos; la UI para este campo llega en un ciclo posterior.
+
+### Cambiado
+- **Retención de builds por defecto**: una descarga de runtime ahora conserva la
+  build anterior más reciente como base del rollback (`runtime.keep_previous_builds`,
+  0–2, default 1) en lugar de borrar todas. `?keep_previous=true` sigue
+  conservándolas todas; poner `0` restaura la limpieza anterior.
+- **Pisos de dependencias subidos vía Dependabot (#148–#160, sincronizados
+  desde la distribución open-source)**: `fastapi>=0.165.0`, `pydantic>=2.14.4`,
+  `sqlalchemy[asyncio]>=2.1.9`, `pypdf>=7.1.1`, `python-multipart>=0.0.34`;
+  rangos de frontend subidos a `@tauri-apps/cli ^2.12.6`, `@tauri-apps/api
+  ^2.12.5`, `lucide-react ^1.77.0`, `react-router-dom ^7.18.6`,
+  `recharts ^3.11.0`, `i18next ^27.2.4`, `react-i18next ^18.0.3`,
+  `vitest ^5.1.1`. QA con los nuevos pisos: pytest y vitest en verde.
+- **Segunda ronda Dependabot (#162–#172, sincronizada desde la distribución
+  open-source)**: `httpx>=0.29.0`, `pypdf>=7.2.0`, `trafilatura>=2.4.0`;
+  rangos de frontend subidos a `lucide-react ^1.82.0`, `react-router-dom
+  ^7.18.7`, `recharts ^3.11.2`, `i18next ^27.2.10`, `vite ^8.4.0`, `vitest
+  ^5.1.2`. Tres PRs de frontend en conflicto entre sí fueron rebaseados en un
+  único bump coherente (#172). QA con los nuevos pisos: pytest y vitest en
+  verde.
+- **Defaults de Precios de nube actualizados a la lista vigente 2026-12**: la
+  lista embebida detrás de "Precios de nube" (Config) pasa de 36 a 61
+  proveedores — se incorpora la línea GPT-6.2 / GPT-6.1 Terra / GPT-5.3
+  Codex, Gemini 4 Carbon/Hydrogen, Claude Fable/Mythos 5.2, DeepSeek V4 Pro,
+  Llama-4 Maverick/Scout, Mistral Large/Small 4, Grok 4.x, Cohere Command-A y
+  Amazon Nova 2, y se corrigen dos tarifas de Meta. El proveedor de
+  referencia por defecto para la comparativa del Monitor pasa de
+  `openai-gpt-4o` a `openai-gpt-6.2-sol`. Las configuraciones que ya
+  guardaron sus propios precios los conservan: solo afecta a una config nueva
+  o reiniciada.
+
+### Deprecado
+- **Backends gestionados `ollama` y `lm_studio` (G3, rodaja c)**: desde 0.20.0 la
+  Suite dejará de iniciar y gestionar Ollama y LM Studio como procesos propios.
+  No se pierde compatibilidad: ambos motores siguen siendo usables
+  **conectándolos** desde el Launcher con el modelo ya cargado en ellos (el
+  backend `external` cubre sus servidores en `:11434` / `:1234` y cualquier
+  servidor OpenAI-compatible). Este ciclo siguen funcionando: todo lanzamiento
+  con `backend: "ollama"` o `"lm_studio"` tiene éxito y trae el aviso
+  `deprecation` en la información del proceso (y en el resultado de
+  `launch_model` del MCP).
+
+### Corregido
+- **CLI headless con salida no-ASCII pipeada (G8)**: al redirigir o pipear
+  `python -m backend.cli ... --json`, Python usaba la codepage ANSI de Windows y
+  el primer carácter fuera de ella (p. ej. descripciones chinas de la metadata
+  GGUF) crasheaba el comando con `UnicodeEncodeError`. El CLI ahora reconfigura
+  stdout/stderr a UTF-8 al arrancar (la consola interactiva no cambia; los
+  pipes emiten UTF-8 y ningún carácter raro rompe nunca la salida).
+- **Benchmark 401 con endpoints externos**: Benchmark ahora prellena la
+  `api_key` desde los endpoints registrados (helper nuevo `endpointAuth`), así
+  un servidor adoptado con key ya no rechaza la corrida.
+- **Tests RT-13 en CI Linux**: la fixture de build usa el `BINARY_NAME` del
+  runner en lugar de un binario de Windows hardcodeado.
+- **Chat/Launcher/Benchmark crasheaban tras recargar (espejo G3 de permisos por
+  módulo)**: `loadOnce()` resolvía `undefined` al terminar de cargar
+  `/api/config` (su `publish()` no devolvía nada), borraba el estado inicial
+  `OFF` del hook y las páginas explotaban en `netPerms.launcher`/`.chat`/
+  `.benchmark` al primer render. Ahora resuelve con el objeto de permisos; se
+  agregaron tests de regresión.
+- **Los errores de ruta ya no se disfracen de "Actualizando la aplicación"**: la
+  tarjeta de error de ruta mostraba el spinner de actualización para cualquier
+  error, ocultando el bug real durante el QA de Testing. Los errores que no son
+  stale-chunk ahora muestran el mensaje real con recarga manual.
+
+### Seguridad
+- **Crate `cookie` en 0.18.3 (GHSA-8wcq-xq25-7fhm / CVE-2026-140014,
+  moderate)**: alerta de Dependabot sobre la cadena de dependencias de
+  `src-tauri`. La falla solo afecta apps Unix que hacen fork y luego agregan
+  cookies privadas (cifradas) en el hilo que forkeó; la Suite nunca hace fork
+  (y Windows está explícitamente fuera del alcance), así que el impacto
+  práctico es nulo. Este repo ya llevaba 0.18.3 vía el lockfile de Tauri 2.13;
+  la distribución open-source fue parcheada a 0.18.3 (PR #171) y la alerta
+  quedó cerrada.
+- **Tauri 2.13 con diálogos GTK3 nativos (TAU-1)**: upgrade a Tauri 2.13 y
+  `tauri-plugin-dialog` 2.9, cuyo backend rfd 0.18 / gtk-sys 0.19 coincide
+  ahora con la cadena gtk 0.19 del propio Tauri (glib 0.22.11), cerrando la
+  cadena de dependencias SEC-4 con el backend nativo. Los selectores de
+  archivo en Linux mantienen el comportamiento GTK3 de las versiones previas.
+
+### Docs
+- **Revalidación de `models-verified` en b12359 (MV-1, pata NVIDIA)**:
+  revalidación de ciclo completo de Gemma 4 26B A4B UD-Q4_K_XL (131k ctx,
+  sonda NIAH con 94.807 tokens de prompt, sin regresión vs la base b11827),
+  smoke CPU-only de Qwen3-1.7B y A/B de KV `f8_e4m3` vs `q8_0` (f8_e4m3
+  estrictamente mejor en VRAM/carga/pp/decode con calidad de sonda igual; no
+  se adopta como default - el enum del backend no lo acepta hoy). Las entradas
+  conservan notas "Re-verified against" solo-append, espejos EN y ES al día.
 
 ## [0.17.0] — 2026-11-25
 

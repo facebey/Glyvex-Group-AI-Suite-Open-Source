@@ -1,5 +1,7 @@
 # Referencia de flags de lanzamiento
 
+> **Idioma:** [English](LAUNCH-FLAGS.md)
+
 Todos los flags de `llama-server` que el Launcher (M2) puede emitir, en
 lenguaje claro: qué hace cada uno, su impacto, el default de la app y cuándo
 cambiarlo. La fuente de verdad es `build_llama_server_command()` en
@@ -25,6 +27,14 @@ lo que leés ahí siempre coincide con la build que tenés instalada.
   + puerto (+ host si difiere de `127.0.0.1`) — y deja que la build decida todo lo
   demás. Se conserva la infra de la app: `--verbosity` (logs) y `--metrics`
   (Monitor).
+- **Canal experimental (`extra_args`).** Flags que la Suite aún no modela como
+  campo pueden pasarse como args extra (en la API/CLI; la UI llega después). Se
+  emiten al final del comando —también en modo automático—, así un flag repetido
+  pisea al equivalente del builder por última ocurrencia. Pasan por el mismo probe
+  de capacidades: desconocido para la build = descartado y reportado, igual que
+  cualquier flag opcional. Solo long-flags `--...` con su valor, tope 20 tokens;
+  reserved no redefinibles: `--model`, `--port`, `--host`, `--api-key`,
+  `--metrics`, `--verbosity`, `--log-file`, `--chat-template(-file)`.
 
 Los defaults de abajo son los **defaults de la app** (lo que el Launcher pone).
 Donde el default de la build difiere, se nota en la columna de Impacto o Default.

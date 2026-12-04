@@ -11,7 +11,7 @@ import config as config_module
 import runtime as runtime_module
 from fastapi import HTTPException
 from helpers import scan_and_wait, wait_until, write_gguf
-from mock_llm_server import EXIT_CALLS, reset_exit_calls
+from mock_llm_server import EXIT_CALLS, reset_exit_calls, set_models_auth
 
 # --------------------------------------------------------------------------
 # Construcción de comandos (funciones puras, sin red ni subprocess)
@@ -753,6 +753,195 @@ async def test_launch_accepts_frontend_payload(client, sample_model_dir, mock_ll
     assert data["state"] == "running"
 
     await client.post(f"/api/launcher/stop/{data['process_id']}")
+
+
+# --------------------------------------------------------------------------
+# G3 rodaja (c) variante B: aviso de deprecación de los backends gestionados
+# ollama/lm_studio. El camino sigue funcionando este ciclo pero TODO lanzamiento
+# con ellos trae ProcessInfo.deprecation; la vía external (la que sobrevive al
+# descarte en 0.20.0) y llama_server NUNCA deben traerlo.
+# --------------------------------------------------------------------------
+
+
+async def test_deprecated_notice_on_lm_studio_launch(client, sample_model_dir, mock_llama_server):
+    await client.post("/api/config", json={"model_dirs": [str(sample_model_dir)]})
+    await scan_and_wait(client)
+    model_id = (await client.get("/api/models")).json()[0]["id"]
+
+    res = await client.post(
+        "/api/launcher/launch",
+        json={"model_id": model_id, "backend": "lm_studio", "host": "127.0.0.1", "port": 18080},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    dep = data["deprecation"]
+    assert dep is not None and "deprecado" in dep
+    # El aviso debe guiar: dice qué motor sigue siendo compatible y por qué vía.
+    assert "Ollama" in dep or "LM Studio" in dep
+    assert "external" in dep
+
+    # El aviso queda en el estado del proceso (no solo en la respuesta del launch).
+    status = (await client.get(f"/api/launcher/status/{data['process_id']}")).json()
+    assert status["deprecation"] == dep
+
+    await client.post(f"/api/launcher/stop/{data['process_id']}")
+
+
+async def test_deprecated_notice_on_ollama_launch(client, sample_model_dir, probeable_binary):
+    # ollama sí dispara subprocess: se usa el binario fake como binario ollama
+    # (build_ollama_command arma <binary> run <modelo>). El aviso sale ya en el
+    # lanzamiento, en estado "starting".
+    await client.post(
+        "/api/config",
+        json={
+            "model_dirs": [str(sample_model_dir)],
+            "backends": {
+                "ollama": {"binary_path": str(probeable_binary), "default_port": 11434, "enabled": True},
+            },
+        },
+    )
+    await scan_and_wait(client)
+    model_id = (await client.get("/api/models")).json()[0]["id"]
+
+    res = await client.post(
+        "/api/launcher/launch",
+        json={"model_id": model_id, "backend": "ollama", "host": "127.0.0.1", "port": 18080},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["deprecation"] is not None and "Ollama" in data["deprecation"]
+
+    await client.post(f"/api/launcher/stop/{data['process_id']}")
+
+
+async def test_surviving_paths_have_no_deprecation(client, mock_llama_server):
+    # external (la vía que reemplaza a los gestionados en 0.20.0) no puede traer
+    # aviso: si algún día lo trae, el guard de red/adoptar quedó manchado.
+    res = await client.post(
+        "/api/launcher/launch",
+        json={"model_id": "", "backend": "external", "host": "127.0.0.1", "port": 18080},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["state"] == "running"
+    assert data["deprecation"] is None
+
+    await client.post(f"/api/launcher/stop/{data['process_id']}")
+
+
+# --------------------------------------------------------------------------
+# G3 rodaja 1: backend "external" (adoptar un servidor OpenAI-compatible)
+#
+# Mismo patrón que lm_studio: sin subprocess, apuntando a mock_llama_server.
+# La diferencia de fondo: el modelo NO está en el inventario — se resuelve
+# desde /v1/models del servidor remoto, con Bearer opcional (nodo Strata).
+# --------------------------------------------------------------------------
+
+
+async def test_external_launch_adopts_mock_server(client, mock_llama_server):
+    # Sin sample_model_dir a propósito: un servidor externo no usa el inventario.
+    res = await client.post(
+        "/api/launcher/launch",
+        json={"model_id": "", "backend": "external", "host": "127.0.0.1", "port": 18080},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["state"] == "running"
+    assert data["backend"] == "external"
+    # No administramos el proceso: sin pid y sin comando propio.
+    assert data["pid"] is None and data["command"] is None
+    # El modelo se resolvió desde /v1/models del servidor, no del inventario.
+    assert data["model_id"] == "test-model"
+    assert data["model_name"] == "test-model"
+
+    status = (await client.get("/api/launcher/status")).json()
+    assert any(p["process_id"] == data["process_id"] and p["state"] == "running" for p in status)
+
+    stopped = (await client.post(f"/api/launcher/stop/{data['process_id']}")).json()
+    assert stopped["state"] == "stopped"
+    assert stopped["pid"] is None
+
+
+async def test_external_launch_con_api_key(client, mock_llama_server):
+    # El mock soporta /v1/models protegido: mismo flujo que un nodo Strata con key.
+    set_models_auth("sekret-key")
+    try:
+        res = await client.post(
+            "/api/launcher/launch",
+            json={
+                "model_id": "test-model",
+                "backend": "external",
+                "host": "127.0.0.1",
+                "port": 18080,
+                "api_key": "sekret-key",
+            },
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert data["state"] == "running"
+        assert data["model_id"] == "test-model"
+        await client.post(f"/api/launcher/stop/{data['process_id']}")
+    finally:
+        set_models_auth(None)
+
+
+async def test_external_launch_api_key_invalida(client, mock_llama_server):
+    # 401/403 en /v1/models -> estado error con mensaje accionable (no un launch
+    # que "parece" funcionar y muere recién al chatear).
+    set_models_auth("sekret-key")
+    try:
+        res = await client.post(
+            "/api/launcher/launch",
+            json={
+                "model_id": "test-model",
+                "backend": "external",
+                "host": "127.0.0.1",
+                "port": 18080,
+                "api_key": "equivocada",
+            },
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert data["state"] == "error"
+        assert "API key" in data["error_message"]
+    finally:
+        set_models_auth(None)
+
+
+async def test_external_launch_server_abajo(client):
+    # Puerto cerrado en loopback: connection refused inmediato, sin red real.
+    res = await client.post(
+        "/api/launcher/launch",
+        json={"model_id": "", "backend": "external", "host": "127.0.0.1", "port": 1},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["state"] == "error"
+    assert data["error_message"]
+
+
+async def test_external_modelo_no_listado_adopta_con_aviso(client, mock_llama_server):
+    # Honestitud: si el servidor no lista el modelo pedido, se adopta igual pero
+    # la UI recibe el warning (algunos servidores no exponen todos sus modelos).
+    res = await client.post(
+        "/api/launcher/launch",
+        json={"model_id": "otro-modelo", "backend": "external", "host": "127.0.0.1", "port": 18080},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["state"] == "running"
+    assert data["warning"] and "no listó" in data["warning"]
+
+
+async def test_preview_command_externo_vacio(client):
+    # Un servidor externo no tiene comando local que previsualizar; el preview
+    # responde vacío en vez de 404 por el modelo (no está en el inventario).
+    res = await client.post(
+        "/api/launcher/preview-command",
+        json={"model_id": "cualquiera", "backend": "external", "host": "127.0.0.1", "port": 18080},
+    )
+    assert res.status_code == 200
+    assert res.json()["command"] == []
 
 
 async def test_stop_process(client, sample_model_dir, mock_llama_server):

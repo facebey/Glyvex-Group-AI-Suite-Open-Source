@@ -110,6 +110,7 @@ async def test_status_ready_when_binary_present(client, monkeypatch):
 async def test_status_outdated_exposes_previous_builds(client, monkeypatch):
     # RT-12: con una build anterior en disco y el pin actual ausente, /status
     # reporta "outdated" y expone previous_builds para el UI de rollback.
+    # (RT-13) Las entradas incluyen flavor/date para poder listarlas en la UI.
     _force_windows(monkeypatch)
     monkeypatch.setattr(runtime_module, "_gpu_via_pynvml", lambda: None)
     monkeypatch.setattr(runtime_module, "_gpu_via_video_controller", lambda: None)
@@ -121,7 +122,9 @@ async def test_status_outdated_exposes_previous_builds(client, monkeypatch):
     assert res.status_code == 200
     data = res.json()
     assert data["state"] == "outdated"
-    assert data["previous_builds"] == [{"pin": "b11146", "size_mb": 0.0}]
+    assert data["previous_builds"] == [
+        {"pin": "b11146", "size_mb": 0.0, "flavor": None, "date": None}
+    ]
 
 
 # --------------------------------------------------------------------------
@@ -277,6 +280,73 @@ async def test_reset_removes_runtime_dir(client, monkeypatch):
     assert data["reset"] is True
     assert data["status"]["state"] == "missing"
     assert not d.exists()
+
+
+# --------------------------------------------------------------------------
+# POST /api/runtime/pin — (RT-13) rollback a una build ya instalada
+# --------------------------------------------------------------------------
+
+
+def _install_build(pin: str) -> "Path":
+    d = runtime_module.runtime_dir().parent / f"llama.cpp-{pin}"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / runtime_module.BINARY_NAME).write_bytes(b"OLD")
+    return d
+
+
+async def test_pin_uses_installed_build(client, monkeypatch):
+    # El rollback NO descarga: apunta a una build que ya está en disco. La
+    # respuesta trae el status nuevo (mismo shape que /reset) y queda
+    # persistido — un GET siguiente lo re-expone.
+    _force_windows(monkeypatch)
+    old = _install_build("b11146")
+
+    res = await client.post("/api/runtime/pin", json={"pin": "b11146"})
+    assert res.status_code == 200
+    st = res.json()["status"]
+    assert st["active_pin"] == "b11146"
+    assert st["pin"] == runtime_module.RUNTIME_PIN
+    assert st["platform"] == "Windows"
+    assert runtime_module.resolve_binary() == str(old / runtime_module.BINARY_NAME)
+
+    res2 = await client.get("/api/runtime/status")
+    assert res2.json()["active_pin"] == "b11146"
+
+
+async def test_pin_rejects_uninstalled_build(client, monkeypatch):
+    _force_windows(monkeypatch)
+
+    res = await client.post("/api/runtime/pin", json={"pin": "b99999"})
+    assert res.status_code == 422
+    assert "No hay una build instalada" in res.json()["detail"]
+
+
+async def test_pin_rejects_bad_format(client, monkeypatch):
+    _force_windows(monkeypatch)
+
+    res = await client.post("/api/runtime/pin", json={"pin": "../evil"})
+    assert res.status_code == 422
+    assert "Formato de pin" in res.json()["detail"]
+
+
+async def test_pin_null_vuelve_al_oficial(client, monkeypatch):
+    _force_windows(monkeypatch)
+    _install_build("b11146")
+    await client.post("/api/runtime/pin", json={"pin": "b11146"})
+
+    res = await client.post("/api/runtime/pin", json={"pin": None})
+    assert res.status_code == 200
+    st = res.json()["status"]
+    assert st["active_pin"] == runtime_module.RUNTIME_PIN
+    assert st["pin_override"] is None
+
+
+async def test_pin_conflict_while_downloading(client, monkeypatch):
+    _force_windows(monkeypatch)
+    monkeypatch.setattr(runtime_module, "_downloading", True)
+
+    res = await client.post("/api/runtime/pin", json={"pin": "b11146"})
+    assert res.status_code == 409
 
 
 # --------------------------------------------------------------------------

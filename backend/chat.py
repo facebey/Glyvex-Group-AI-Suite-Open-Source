@@ -58,6 +58,7 @@ from pydantic import BaseModel, Field
 
 import attachments as attachments_module
 import tools as tools_module
+import netguard
 from config import config
 from stream_metrics import StreamMetrics, reasoning_from_delta
 from session_tokens import session_tokens
@@ -155,6 +156,16 @@ class EndpointInfo(BaseModel):
     name: str
     url: str
     status: Literal["ok", "error"]
+    # G3 rodaja 1: la key con la que ese endpoint se lanzó (external o
+    # llama-server con --api-key). Chat la usa para prellenar su campo y
+    # no marcar "error" un endpoint protegido.
+    api_key: str = ""
+    # Motor de origen: la UI lo usa para la jerarquía honesta (nota de
+    # benchmark multi-motor, prefills de Chat). "external" = servidor adoptado.
+    backend: str = ""
+    # G3 guard de red: con el toggle de Config ON y un host que NO es local, la
+    # UI marca el endpoint como "fuera de tu red" (netguard.py).
+    public: bool = False
 
 
 class Capabilities(BaseModel):
@@ -559,6 +570,13 @@ def _parse_arguments(raw: str) -> tuple[dict[str, Any], str | None]:
 
 
 async def _stream_chat(req: ChatCompletionRequest) -> AsyncGenerator[str, None]:
+    # G3 guard de red local (netguard.py): un endpoint fuera de la red no se
+    # visita. Se reporta como error SSE, igual que un server caído: el mensaje
+    # explica cómo habilitarlo en Config si es un server propio por hostname público.
+    if not netguard.url_allowed(req.endpoint, "chat"):
+        yield _sse({"type": "error", "message": netguard.rejection_text(req.endpoint, "chat")})
+        return
+
     max_rounds = int(config.get("tools.max_rounds", 5))
 
     conversation = _apply_thinking_directive(
@@ -1034,10 +1052,11 @@ async def delete_conversation(conv_id: str) -> dict[str, Any]:
 # --------------------------------------------------------------------------
 
 
-async def _ping(url: str) -> bool:
+async def _ping(url: str, api_key: str = "") -> bool:
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     try:
         async with httpx.AsyncClient(timeout=1.5) as client:
-            res = await client.get(url.rstrip("/") + "/v1/models")
+            res = await client.get(url.rstrip("/") + "/v1/models", headers=headers)
             return res.status_code == 200
     except (httpx.ConnectError, httpx.TimeoutException, httpx.HTTPError):
         return False
@@ -1239,6 +1258,10 @@ async def get_capabilities(
     llamar a una función de ruta desde código normal hace que los defaults
     de Query lleguen como objetos Query en vez de valores.
     """
+    if not netguard.url_allowed(endpoint, "chat"):
+        # G3 guard de red: no se consulta el endpoint; honestamente reporta
+        # "no reachable" (probe_capabilities jamás ve la URL).
+        return Capabilities(endpoint=endpoint)
     return await probe_capabilities(endpoint, model, api_key)
 
 
@@ -1342,21 +1365,33 @@ async def tools_status(refresh: bool = False) -> dict[str, Any]:
 
 @router.get("/endpoints", response_model=list[EndpointInfo])
 async def list_endpoints() -> list[EndpointInfo]:
-    candidates: dict[str, str] = {}
+    candidates: dict[str, tuple[str, str]] = {}
 
     for proc in launcher_manager.status_all():
-        if proc.state == "running" and proc.backend in ("llama_server", "ollama"):
+        # G3 rodaja 1: un servidor external adoptado es un endpoint más, con su
+        # key propagada para que el Chat pueda hablarle sin recargarla.
+        if proc.state == "running" and proc.backend in ("llama_server", "ollama", "external"):
             url = f"http://{proc.host}:{proc.port}"
-            candidates[url] = f"{proc.model_name} ({proc.backend})"
+            key = str(proc.launch_config.get("api_key") or "")
+            candidates[url] = (f"{proc.model_name} ({proc.backend})", key, proc.backend)
 
     default_port = config.get("backends.llama_server.default_port", 8080)
     default_url = f"http://127.0.0.1:{default_port}"
-    candidates.setdefault(default_url, "Local llama-server")
+    candidates.setdefault(default_url, ("Local llama-server", "", "llama_server"))
 
     results = []
-    for url, name in candidates.items():
-        is_up = await _ping(url)
-        results.append(EndpointInfo(name=name, url=url, status="ok" if is_up else "error"))
+    for url, (name, key, backend) in candidates.items():
+        is_up = await _ping(url, key)
+        results.append(
+            EndpointInfo(
+                name=name,
+                url=url,
+                status="ok" if is_up else "error",
+                api_key=key,
+                backend=backend,
+                public=netguard.is_public_when_enabled(url),
+            )
+        )
     return results
 
 
@@ -1371,6 +1406,8 @@ async def endpoint_models(url: str, api_key: str | None = None) -> dict[str, Any
     """
     if not url.lower().startswith(("http://", "https://")):
         raise HTTPException(status_code=400, detail="La URL debe ser http o https")
+    if not netguard.url_allowed(url, "chat"):
+        raise HTTPException(status_code=422, detail=netguard.rejection_text(url, "chat"))
     headers: dict[str, str] = {}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"

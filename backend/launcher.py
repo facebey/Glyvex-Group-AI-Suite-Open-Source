@@ -79,6 +79,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from config import config
 import agent_bridge
+import netguard
 from paths import BUNDLE_DIR, DATA_DIR
 from database import (
     db_delete_template,
@@ -278,7 +279,40 @@ FA_KV_WHITELIST = frozenset({
 # Schema (Pydantic v2)
 # ---------------------------------------------------------------------------
 
-BackendName = Literal["llama_server", "ollama", "lm_studio"]
+# G3 rodaja 1: "external" adopta un servidor OpenAI-compatible YA corriendo
+# (nodo Strata en LAN, Ollama, LM Studio). La Suite nunca lo lanza ni lo mata:
+# solo lo verifica y lo registra como endpoint (guardrail Strata por diseño).
+BackendName = Literal["llama_server", "ollama", "lm_studio", "external"]
+# G3 rodaja (c) variante B (decisión 2026-12-03): ollama y lm_studio como backends
+# GESTIONADOS (lanzados/consumidos por la Suite) entran en degradación suave: siguen
+# funcionando este ciclo pero todo lanzamiento con ellos trae el aviso en
+# ProcessInfo.deprecation y un warning en el log; la remoción del código llega con el
+# ciclo de motores 0.20.0. Los dos motores siguen siendo soportados como servidores
+# ADOPTADOS vía backend="external" (esa vía y sus probes/identificación NO se tocan).
+DEPRECATED_MANAGED_BACKENDS: dict[str, str] = {
+    "ollama": (
+        "Backend gestionado 'ollama' deprecado: desde 0.20.0 la Suite dejará de iniciar "
+        "y gestionar Ollama como proceso propio. Tus modelos siguen siendo usables: "
+        "levantalo en Ollama y conectalo desde el Launcher (backend 'external'; el "
+        "modelo usa la configuración propia de ese motor)."
+    ),
+    "lm_studio": (
+        "Backend gestionado 'lm_studio' deprecado: desde 0.20.0 la Suite dejará de "
+        "iniciar y gestionar LM Studio como proceso propio. Tus modelos siguen siendo "
+        "usables: cargalo en LM Studio (`lms load`) y conectalo desde el Launcher "
+        "(backend 'external'; el modelo usa la configuración propia de ese motor)."
+    ),
+}
+# G3 0.18.0 «auto-detección» (Files/Docs/design/g3-connected-engines.md §2):
+# motores conocidos que el usuario puede tener YA corriendo en esta máquina.
+# Solo lectura: la Suite NUNCA lanza ni mata estos procesos (igual que la vía
+# external). Loopback fijo: no pasa por netguard porque jamás saca datos de la
+# casa. El frontend tiene su propia lista visual (ENGINE_PRESETS en Launcher.jsx
+# + detectEngines.js); esta es la fuente que consulta el endpoint.
+DETECTED_ENGINE_PRESETS: list[dict[str, str]] = [
+    {"engine": "ollama", "base_url": "http://127.0.0.1:11434"},
+    {"engine": "lm_studio", "base_url": "http://127.0.0.1:1234"},
+]
 GpuMode = Literal["gpu_only", "cpu_only", "hybrid"]
 # bf16 agregado: está en FA_QUANTS. q4_1 NO: con Flash Attention rechazado.
 CacheType = Literal["f16", "bf16", "q8_0", "q4_0"]
@@ -312,6 +346,14 @@ SpecType = Literal[
 # romper. OJO: debe vivir a nivel de módulo — como atributo de clase con
 # guion bajo Pydantic lo convierte en ModelPrivateAttr y no es indexable.
 LEGACY_CACHE_TYPES: dict[str, str] = {"q4_1": "q4_0", "q5_0": "q8_0", "q5_1": "q8_0"}
+
+# EXP-1 (canal experimental): flags que la app se reserva — extra_args no puede
+# llevarlos porque el plumbing de logs (_pump_output), Monitor (/metrics) y chat
+# depende de que el builder los emita con sus propios valores.
+EXPERIMENTAL_FORBIDDEN_FLAGS = frozenset({
+    "--model", "--port", "--host", "--api-key", "--metrics", "--verbosity",
+    "--log-file", "--chat-template", "--chat-template-file",
+})
 
 
 class LaunchConfig(BaseModel):
@@ -507,6 +549,53 @@ class LaunchConfig(BaseModel):
     api_key: str = ""
     log_file: str = "data/logs/llama-server.log"
     template_name: str | None = None
+
+    # -- Canal experimental (EXP-1) --------------------------------------
+    # Args que la Suite aún no modela como campos: vía libre para probar flags
+    # nuevos de llama.cpp. Se emiten AL FINAL del comando — un flag repetido se
+    # resuelve por última ocurrencia, así un arg experimental PISEA al
+    # equivalente del builder (p. ej. --flash-attn off sobre el nuestro) sin
+    # desordenar el resto. No se salta el filtro del probe: un flag que la build
+    # no conoce cae en dropped (visible en preview/logs), nunca un arranque roto.
+    # Dominio: solo long-flags con su valor; los reserved van al validator.
+    extra_args: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_extra_args(self) -> "LaunchConfig":
+        """EXP-1: valida el canal experimental. Espeja la heurística de
+        filter_command: un token es flag si empieza con '--'; lo demás solo vale
+        como valor inmediatamente después de un flag (así siguen cubiertos los
+        negativos como -1). Sin allowlist de flags de llama.cpp: el filtro real
+        es el probe."""
+        if not self.extra_args:
+            return self
+        if len(self.extra_args) > 20:
+            raise ValueError(
+                "extra_args admite como máximo 20 tokens (canal experimental)"
+            )
+        cleaned: list[str] = []
+        prev_is_flag = False
+        for raw in self.extra_args:
+            token = raw.strip()
+            if not token:
+                raise ValueError("extra_args: no se admiten tokens vacíos")
+            if token.startswith("--"):
+                if token in EXPERIMENTAL_FORBIDDEN_FLAGS:
+                    raise ValueError(
+                        f"extra_args: {token} lo gestiona la Suite y no puede "
+                        "redefinirse (rompería logs/Monitor/chat)"
+                    )
+                prev_is_flag = True
+            else:
+                if not prev_is_flag:
+                    raise ValueError(
+                        f"extra_args: '{token}' debe ir inmediatamente después "
+                        "del flag al que pertenece (solo long-flags '--...')"
+                    )
+                prev_is_flag = False
+            cleaned.append(token)
+        self.extra_args = cleaned
+        return self
 
     @model_validator(mode="before")
     @classmethod
@@ -731,6 +820,11 @@ class ProcessInfo(BaseModel):
     # que esta instancia no lanzó (otra instancia, huérfano de un --reload).
     # El proceso igual se crea; la UI muestra esto junto al estado.
     warning: str | None = None
+    # G3 rodaja (c): aviso de deprecación para lanzamientos con los backends
+    # gestionados ollama/lm_studio (ver DEPRECATED_MANAGED_BACKENDS). Distinto de
+    # `warning` (aviso de prevuelo): este avisa que el camino está deprecado y será
+    # removido; lo consume la API/MCP, no la UI (la UI ya no ofrece esos backends).
+    deprecation: str | None = None
     # LL-4 U5: rechazos reales de la especulación detectados en el log del
     # propio llama-server (ver detect_spec_rejection). A diferencia de
     # `warning` (aviso de prevuelo nuestro), esto viene del binario: la UI lo
@@ -1104,6 +1198,11 @@ def build_llama_server_command(
             # binario solo acepta Jinja propio si --jinja precede (el
             # validador ya exige jinja=True cuando hay override).
             cmd += ["--jinja", *chat_template_args]
+        # Canal experimental (EXP-1): igual que el override de template, es una
+        # elección explícita del usuario, no tuning implícito — ignorarla en auto
+        # sería silencioso. Al final del comando por la misma razón que la rama
+        # normal (última ocurrencia gana).
+        cmd += cfg.extra_args
         return cmd
     if cfg.n_ctx is not None:
         cmd += ["--ctx-size", str(cfg.n_ctx)]
@@ -1330,6 +1429,12 @@ def build_llama_server_command(
     # condición queda explícita por si se reutiliza.
     if cfg.backend == "llama_server":
         cmd.append("--metrics")
+    # Canal experimental (EXP-1): al final del comando a propósito — en llama.cpp
+    # un flag repetido se resuelve por la última ocurrencia, así el arg
+    # experimental pisea al equivalente del builder sin desordenar el resto.
+    # Después participa del filter_command del caller como cualquier otro flag:
+    # desconocido para la build = descartado y reportado, nunca arranque roto.
+    cmd += cfg.extra_args
     return cmd
 
 
@@ -1695,10 +1800,21 @@ class ModelProcessManager:
         return "otro"
 
     async def start(self, cfg: LaunchConfig, process_id: str | None = None) -> ProcessInfo:
+        process_id = process_id or str(uuid4())
+        if cfg.backend == "external":
+            # El modelo de un servidor externo NO está en el inventario: vive en
+            # el servidor remoto, así que esta rama saltea el lookup.
+            return await self._start_external(cfg, process_id)
         model = model_inventory.get(cfg.model_id)
         if model is None:
             raise HTTPException(status_code=404, detail="Modelo no encontrado en el inventario")
-        process_id = process_id or str(uuid4())
+        # G3 rodaja (c): el aviso se calcula una sola vez acá y viaja en el
+        # ProcessInfo; None para llama_server/external (no están deprecados).
+        deprecation = DEPRECATED_MANAGED_BACKENDS.get(cfg.backend)
+        if deprecation:
+            logger.warning(
+                "backend gestionado deprecado: backend=%s model=%s", cfg.backend, model.name
+            )
         if cfg.backend == "lm_studio":
             # LM Studio corre su propio servidor: solo verificamos que responda.
             is_up = await self.health_check(cfg.host, cfg.port)
@@ -1716,6 +1832,7 @@ class ModelProcessManager:
                 launch_config=cfg.model_dump(),
                 # LM Studio lo lanza el usuario por fuera: no hay argv propio.
                 command=None,
+                deprecation=deprecation,
             )
             logger.info(
                 "start lm_studio: model=%s host=%s port=%s up=%s",
@@ -1856,6 +1973,7 @@ class ModelProcessManager:
             launch_config=cfg.model_dump(),
             command=mask_command(cmd),
             warning=port_warning,
+            deprecation=deprecation,
         )
         self._info[process_id] = info
         self._handles[process_id] = process
@@ -1868,6 +1986,95 @@ class ModelProcessManager:
         self._spawn_background(self._monitor_health(process_id))
         return info
 
+    async def _start_external(self, cfg: LaunchConfig, process_id: str) -> ProcessInfo:
+        """
+        G3 rodaja 1: adopta un servidor OpenAI-compatible ya corriendo (nodo
+        Strata en LAN, Ollama, LM Studio). Verificación honesta: GET
+        /v1/models con Bearer si hay api_key — health_check() no sirve acá
+        porque apunta a /health sin auth y un servidor con key rechaza /v1/*.
+        No hay handle propio: stop() solo retira el registro; la Suite jamas
+        puede matar o reiniciar el servicio remoto (guardrail Strata).
+        """
+        base = f"http://{cfg.host}:{cfg.port}"
+        headers = {"Authorization": f"Bearer {cfg.api_key}"} if cfg.api_key else {}
+        resolved = cfg.model_id
+        error_message: str | None = None
+        warning: str | None = None
+        if not netguard.host_port_allowed(cfg.host, cfg.port, "launcher"):
+            # G3 guard de red local (netguard.py): con hosts fuera de la red no se
+            # INTENTA ni la conexión — es lo único que puede sacar datos de la casa.
+            error_message = netguard.rejection_text(base, "launcher")
+        else:
+            if netguard.is_public_when_enabled(base):
+                # Modo maestro ON + sub-toggle Launcher ON y host público
+                # (tunnel/DDNS propio): permitido, marcado, bajo responsabilidad.
+                warning = (
+                    f"Endpoint fuera de la red local ({cfg.host}): habilitado por "
+                    "«Endpoints fuera de la red local» + «Servidores externos» en "
+                    "Config (sección Red)."
+                )
+            try:
+                async with httpx.AsyncClient(timeout=5.0) as client:
+                    res = await client.get(base.rstrip("/") + "/v1/models", headers=headers)
+                if res.status_code in (401, 403):
+                    error_message = "El servidor externo rechazó la autenticación: revisá la API key."
+                elif res.status_code != 200:
+                    error_message = f"El servidor externo respondió {res.status_code}."
+                else:
+                    ids = [
+                        m.get("id")
+                        for m in res.json().get("data", [])
+                        if isinstance(m, dict) and isinstance(m.get("id"), str)
+                    ]
+                    if not resolved and ids:
+                        # Sin modelo pedido: se adopta el primero que el servidor expone.
+                        resolved = ids[0]
+                    elif resolved and resolved not in ids:
+                        # Algunos servidores no listan todos sus modelos: se adopta
+                        # igual, pero la UI muestra el aviso.
+                        warning = (
+                            "El servidor no listó ese modelo en /v1/models: se adopta "
+                            "igual, pero puede no estar disponible."
+                        )
+                    if not resolved:
+                        error_message = "El servidor externo no reportó ningún modelo."
+            except (httpx.HTTPError, ValueError, OSError):
+                error_message = (
+                    f"No se pudo hablar con {base}: el servidor no responde o el puerto está cerrado."
+                )
+        is_up = error_message is None
+        info = ProcessInfo(
+            process_id=process_id,
+            model_id=resolved,
+            model_name=resolved or cfg.model_id or "Servidor externo",
+            backend="external",
+            state="running" if is_up else "error",
+            pid=None,
+            host=cfg.host,
+            port=cfg.port,
+            started_at=datetime.now(timezone.utc).isoformat(),
+            error_message=error_message,
+            launch_config=cfg.model_dump(),
+            # No ejecutamos ningún comando: el server lo levanta su propio host.
+            command=None,
+            warning=warning,
+        )
+        logger.info(
+            "start external: endpoint=%s model=%s up=%s",
+            base, resolved, is_up,
+        )
+        self._info[process_id] = info
+        self._start_monotonic[process_id] = time.monotonic()
+        if is_up:
+            # AG-1: un server externo que consumimos (no lanzamos) también se
+            # publica: para OpenCode es un endpoint OpenAI-compatible más. La
+            # api_key viaja en launch_config como con --api-key de llama-server.
+            try:
+                await agent_bridge.publish(info)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("agent bridge: publish fallo: %s", exc)
+        return info
+
     async def stop(self, process_id: str) -> ProcessInfo:
         info = self._info.get(process_id)
         if info is None:
@@ -1877,7 +2084,7 @@ class ModelProcessManager:
             "stop: id=%s pid=%s", process_id, process.pid if process else None
         )
         if process is None:
-            # lm_studio (no administramos el proceso) u otro ya finalizado.
+            # lm_studio/external (no administramos el proceso) u otro ya finalizado.
             info.state = "stopped"
             info.pid = None
             # _watch_exit no existe para estos procesos: la retirada del bloque
@@ -1953,6 +2160,10 @@ async def preview_command(cfg: LaunchConfig) -> CommandPreview:
     para mostrar qué se va a correr antes de apretar LAUNCH, y para avisar
     qué flags va a descartar esta build.
     """
+    if cfg.backend == "external":
+        # Servidor externo: no hay comando local que previsualizar (G3 rodaja 1).
+        return CommandPreview(command=[], dropped=[], build=None, probed=False)
+
     model = model_inventory.get(cfg.model_id)
     if model is None:
         raise HTTPException(status_code=404, detail="Modelo no encontrado en el inventario")
@@ -2010,6 +2221,47 @@ async def backend_info() -> BinaryInfo:
     """
     binary_path = _require_llama_binary()
     return await probe_binary(binary_path)
+
+
+class DetectedEngine(BaseModel):
+    """Motor conocido escuchando en loopback (auto-detección pasiva, G3 0.18.0)."""
+    engine: str
+    base_url: str
+    responding: bool
+    # Modelos que el servidor lista en /v1/models. Un servidor con api_key no
+    # los revela sin key: ahí responding=True con model_count=0 significa
+    # "está ahí pero pide key" (el conteo aparece al conectar con ella).
+    model_count: int = 0
+
+
+@router.get("/detected-engines", response_model=list[DetectedEngine])
+async def detected_engines() -> list[DetectedEngine]:
+    """
+    Pregunta, nunca lanza: qué motores conocidos responden en loopback.
+    Una sola pasada por preset, timeout corto (700 ms) y sin reintentos: es la
+    comprobación pasiva al montar el selector de motor, no un health-check de
+    servicio. Cero efectos secundarios: no escribe config ni crea endpoints
+    registrados (la adopción sigue siendo un click del usuario).
+    """
+    out: list[DetectedEngine] = []
+    for preset in DETECTED_ENGINE_PRESETS:
+        base = preset["base_url"]
+        item = DetectedEngine(engine=preset["engine"], base_url=base, responding=False)
+        try:
+            async with httpx.AsyncClient(timeout=0.7) as client:
+                res = await client.get(base.rstrip("/") + "/v1/models")
+            if res.status_code == 200:
+                item.responding = True
+                item.model_count = len(
+                    [m for m in res.json().get("data", []) if isinstance(m, dict)]
+                )
+            elif res.status_code in (401, 403):
+                # Servidor tokenizado: se detecta su presencia, no el listado.
+                item.responding = True
+        except (httpx.HTTPError, ValueError, OSError):
+            pass
+        out.append(item)
+    return out
 
 
 @router.get("/sampling-presets")

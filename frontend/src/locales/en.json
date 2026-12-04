@@ -186,6 +186,7 @@
   "chatSidebar": {
     "endpoint": "Endpoint",
     "endpointPlaceholder": "http://host:port",
+    "endpointPublicTag": "public network",
     "use": "Use",
     "model": "Model",
     "noModel": "(none detected)",
@@ -598,6 +599,28 @@
     "command": "Command",
     "launching": "Launching…",
     "launch": "LAUNCH",
+    "engineRuntimeOption": "Runtime (local llama.cpp)",
+    "engineExternalOption": "External server",
+    "engineDefaultRecommended": "Runtime — recommended and fully optimized",
+    "engineAlternativeWarning": "Alternative engine selected: advanced optimization features (launch flags, Estimated VRAM, load card, vitals, speculation, vision, LoRA) are not available with this engine — the engine's own default configuration is used. For maximum performance, select Runtime (local llama.cpp).",
+    "engineStrataNote": "For maximum performance with models that fit your hardware, use the local Runtime. Strata is the functional alternative for models that don't fit your GPU (LAN node).",
+    "extPanelTitle": "External server",
+    "extPort": "Port",
+    "extApiKeyHint": "Required if the server demands authentication (Strata nodes).",
+    "extHostLocalHint": "Local-network servers only (loopback or LAN). For your own server behind a public hostname, enable the permission in Config → Network.",
+    "extConnect": "Connect",
+    "extDisconnect": "Disconnect",
+    "extConnectFailed": "Could not reach the backend.",
+    "extModels": "Server models (select one to adopt it)",
+    "extVitalsNote": "The Suite does not start or stop this server: it only verifies it and registers it as an endpoint.",
+    "detect": {
+      "title": "Engine detected",
+      "connect": "We detected {{engine}} running on {{host}} — Connect",
+      "models": "{{count}} models",
+      "needPermission": "We detected {{engine}} running on {{host}}. To connect it, enable \"{{moduleLabel}}\" in Config → Network.",
+      "dismiss": "Dismiss",
+      "recheck": "Re-check"
+    },
     "commandPanelTitle": "Launch command",
     "commandPreviewDesc": "What will run with the current config",
     "commandPreviewBuild": "(detected build: {{build}})",
@@ -1032,6 +1055,7 @@
     }
   },
   "benchmark": {
+    "endpointPublicTag": "public network",
     "judgeChips": {
       "recommended": "⭐ Qwen3-8B Q4 — recommended",
       "light": "Agents-A1-4B — light",
@@ -1071,6 +1095,7 @@
     "step3": "Step 3 — Parameters",
     "modelLabel": "Model",
     "modelNamePh": "model name",
+    "engineBaselineNote": "You are benchmarking with an alternative engine. To measure your hardware's maximum performance, use the local llama.cpp Runtime.",
     "customEndpointOption": "Other endpoint (external URL)",
     "apiKeyPh": "api key (optional)",
     "advancedMode": "Advanced mode",
@@ -1207,6 +1232,27 @@
       "section": "Hardware profile",
       "cpuCores": "CPU cores"
     },
+    "network": {
+      "section": "Network",
+      "allowExternal": "Allow endpoints outside the local network",
+      "allowExternalHint": "Advanced mode. By default the Suite only connects servers on your network: your PC or a node like Strata on your LAN. Enable it only if you trust your own server reachable through a public hostname — traffic would leave your network. Then enable usage per module.",
+      "modulesIntro": "The permission applies module by module: without checking one, that module stays connected to your local network only.",
+      "module": {
+        "chat": {
+          "label": "Chat with external servers",
+          "hint": "Allows Chat to talk to adopted servers outside your network."
+        },
+        "benchmark": {
+          "label": "Benchmark against external servers",
+          "hint": "Allows measuring performance against servers outside your network (it will also measure their latency)."
+        },
+        "launcher": {
+          "label": "Adopt external servers in the Launcher",
+          "hint": "Allows registering OpenAI-compatible servers reachable outside your network."
+        }
+      },
+      "localNote": "The network guard applies on every connection in any mode: endpoints outside your network are labeled and using them is on your responsibility."
+    },
     "appPrefs": {
       "section": "App preferences",
       "port": "Port",
@@ -1315,15 +1361,25 @@
       "outdatedDelta": "Size delta: {{delta}} MB",
       "update": "Update runtime",
       "keepPrevious": "Keep previous build (rollback)",
+      "buildsTitle": "Runtime builds available on disk",
+      "buildOfficialTag": "official",
+      "useBuild": "Use this build",
+      "pinError": "Could not switch the runtime build",
+      "rollbackActive": "Rollback active: you are using build {{pin}} instead of the official {{official}}.",
+      "rollbackOfficialMissing": "Official build {{pin}} is not installed: Reinstall downloads it and returns to the tested runtime.",
       "uninstall": "Uninstall",
       "uninstallConfirm": "Uninstall the managed runtime? The local copy will be deleted. Use expert mode (binary_path in Backends) to point to your own binary.",
       "unsupported": "The embedded runtime supports Windows x64 and Linux x64 in v1. Configure your own binary in Backends (expert mode)."
     },
     "title": "Config",
     "backends": {
+      "recommendedEngine": "Recommended engine",
       "section": "Backends",
       "binaryPath": "{{name}} — binary path"
     },
+    "backendRecommendedBadge": "Recommended — optimized",
+    "backendDeprecatedNote": "Deprecated since 0.20.0: the Suite will stop starting and managing this engine as its own process. Your models remain usable: run the engine with your model loaded and connect it from the Launcher as an external server (the model uses that engine's own configuration).",
+    "backendStrataNote": "External server / Strata: optional for models that don't fit on your hardware (LAN node). Adopted from the Launcher.",
     "browseFile": "Browse file…",
     "browseDirs": "Browse folder(s)…"
   },
@@ -1384,6 +1440,8 @@
     "hint": "The application was updated while you were using it. Reloading with the new version.",
     "manual": "The application was updated while you were using it",
     "manualHint": "Reload to continue with the new version.",
-    "reload": "Reload"
+    "reload": "Reload",
+    "pageError": "This page failed to load",
+    "pageErrorHint": "An internal application error occurred (this is not a version update). Reload to try again; if it persists, check the browser console."
   }
 }

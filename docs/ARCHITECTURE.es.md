@@ -18,7 +18,7 @@ Dos procesos que se hablan por HTTP sobre `127.0.0.1`:
 └─────────────────────────────┘  WS/SSE └──────────────┬───────────────┘
                                                        │ asyncio.subprocess
                                                        ▼
-                                        llama-server / Ollama / LM Studio
+                                        llama-server / Ollama / LM Studio / external (adoptado)
 ```
 
 - **Modo desarrollo:** Vite (`:5173`) sirve la SPA y hace proxy de `/api` al
@@ -28,8 +28,12 @@ Dos procesos que se hablan por HTTP sobre `127.0.0.1`:
   la API. Un solo proceso en `:7981`.
 
 El backend también orquesta los procesos de inferencia vía
-`asyncio.subprocess` y, para el monitoreo en vivo, lee el endpoint Prometheus
-`/metrics` de cada `llama-server`.
+`asyncio.subprocess`, **adopta** servidores OpenAI-compatible ya levantados vía
+HTTP (el backend `external`: un nodo Strata en la LAN, Ollama, LM Studio, vLLM
+— nunca los lanza ni los mata la Suite), y para el monitoreo en vivo lee el
+endpoint Prometheus `/metrics` de cada `llama-server`. Los endpoints externos
+pasan por el guard de red local en `netguard.py` (switch maestro + switches
+por módulo en Config).
 
 ### Canales de comunicación
 
@@ -51,9 +55,10 @@ routers bajo `/api`, mount de la SPA y `/api/info` + `/api/health`.
 | `paths.py` | `BASE_DIR` y helpers de rutas (valida contra path traversal). |
 | `database.py` | SQLAlchemy async + aiosqlite (WAL) sobre `data/glyvex.db`. |
 | `models.py` | **M1** — scanner e inventario de modelos, metadata GGUF, cache. |
-| `launcher.py` | **M2** — launch/stop de inferencia, `probe_binary`, spec decoding. |
+| `launcher.py` | **M2** — launch/stop de inferencia, `probe_binary`, spec decoding, adopción `external` de servidores ya levantados. |
 | `chat.py` | **M3** — streaming OpenAI-compatible, árbol de conversaciones, tools. |
 | `benchmark.py` | **M4** — suite de prompts, runs cancelables, scoring, reportes. |
+| `netguard.py` | **G3** — guard de red local para endpoints externos: valida hosts locales/privados, marca hosts públicos como "fuera de tu red", rechazos honestos por módulo. |
 | `metrics.py` | **M5** — GPU/CPU/RAM en tiempo real (pynvml/psutil). |
 | `metrics_store.py` | **M5** — histórico en `data/metrics.db` con rollup 5s/1m/1h. |
 | `metrics_export.py` | Export de series de métricas. |

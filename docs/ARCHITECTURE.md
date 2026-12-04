@@ -18,7 +18,7 @@ Two processes talking over HTTP on `127.0.0.1`:
 └─────────────────────────────┘  WS/SSE └──────────────┬───────────────┘
                                                         │ asyncio.subprocess
                                                         ▼
-                                         llama-server / Ollama / LM Studio
+                                         llama-server / Ollama / LM Studio / external (adopted)
 ```
 
 - **Development mode:** Vite (`:5173`) serves the SPA and proxies `/api` to
@@ -28,8 +28,12 @@ Two processes talking over HTTP on `127.0.0.1`:
   together with the API. A single process on `:7981`.
 
 The backend also orchestrates the inference processes via
-`asyncio.subprocess` and, for live monitoring, reads the Prometheus endpoint
-`/metrics` of each `llama-server`.
+`asyncio.subprocess`, **adopts** OpenAI-compatible servers already running via
+HTTP (the `external` backend: a Strata node on the LAN, Ollama, LM Studio,
+vLLM — never launched nor killed by the Suite), and for live monitoring reads
+the Prometheus endpoint `/metrics` of each `llama-server`. External endpoints
+pass the local-network guard in `netguard.py` (master + per-module switches in
+Config).
 
 ### Communication channels
 
@@ -51,9 +55,10 @@ routers under `/api`, SPA mount and `/api/info` + `/api/health`.
 | `paths.py` | `BASE_DIR` and path helpers (validates against path traversal). |
 | `database.py` | SQLAlchemy async + aiosqlite (WAL) over `data/glyvex.db`. |
 | `models.py` | **M1** — model scanner and inventory, GGUF metadata, cache. |
-| `launcher.py` | **M2** — inference launch/stop, `probe_binary`, spec decoding. |
+| `launcher.py` | **M2** — inference launch/stop, `probe_binary`, spec decoding, `external` adoption of running servers. |
 | `chat.py` | **M3** — OpenAI-compatible streaming, conversation tree, tools. |
 | `benchmark.py` | **M4** — prompt suites, cancelable runs, scoring, reports. |
+| `netguard.py` | **G3** — local-network guard for external endpoints: validates local/private hosts, tags public hosts as "outside your network", honest per-module refusals. |
 | `metrics.py` | **M5** — real-time GPU/CPU/RAM (pynvml/psutil). |
 | `metrics_store.py` | **M5** — history in `data/metrics.db` with 5s/1m/1h rollups. |
 | `metrics_export.py` | Metric series export. |

@@ -1,5 +1,7 @@
 # Launch flags reference
 
+> **Language:** [Español](LAUNCH-FLAGS.es.md)
+
 Every `llama-server` flag the Launcher (M2) can emit, in plain language: what it
 does, its impact, the app default, and when you should change it. The source of
 truth is `build_llama_server_command()` in [`backend/launcher.py`](../backend/launcher.py);
@@ -24,6 +26,14 @@ there always matches your installed build.
   port (+ host if it differs from `127.0.0.1`) — and lets the build decide
   everything else. The app's own infra is kept: `--verbosity` (logs) and
   `--metrics` (Monitor).
+- **Experimental channel (`extra_args`).** Flags the Suite doesn't model as fields
+  yet can be passed as extra args (API/CLI; UI comes later). They are emitted at
+  the end of the command — automatic mode included — so a repeated flag overrides
+  its builder equivalent by last occurrence. They go through the same capability
+  probe: unknown to the build = dropped and reported, like any optional flag.
+  Long-flags `--...` with their value only, max 20 tokens; reserved and not
+  redefinable: `--model`, `--port`, `--host`, `--api-key`, `--metrics`,
+  `--verbosity`, `--log-file`, `--chat-template(-file)`.
 
 Defaults below are the **app defaults** (what the Launcher sets). Where the build
 default differs, it's noted in the Impact or Default column.

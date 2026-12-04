@@ -22,6 +22,16 @@ de forma segura (ver sección de Módulos).
 
 **Sitio de producto:** [ai-suite.glyvexgroup.com](https://ai-suite.glyvexgroup.com/) — [División Glyvex AI](https://ai.glyvexgroup.com/)
 
+**Motor recomendado:** el Runtime llama.cpp local de Glyvex-AI-Suite. Es la vía
+totalmente optimizada: todas las funciones de la app (flags de lanzamiento,
+estimación de VRAM, métricas vitales, especulación/MTP, visión y LoRA) trabajan
+con él. La Suite también puede usar **Ollama**, **LM Studio** o un **nodo
+Strata en red local** para que aproveches instalaciones que ya conoces o modelos
+que no caben en tu equipo; esos motores funcionan con funcionalidad mínima y sin
+las optimizaciones de la app. Los benchmarks entre motores están disponibles
+para que compares tú mismo: si buscas la máxima performance, es con el Runtime
+llama.cpp local en tu propio hardware.
+
 ## Qué no es
 
 Glyvex-AI-Suite gestiona **modelos de lenguaje** únicamente. No reemplaza a

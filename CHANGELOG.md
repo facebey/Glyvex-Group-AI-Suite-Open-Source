@@ -5,9 +5,154 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: semantic `X.Y.Z` (see README, "Versioning" section).
 
-## [Unreleased]
+## [0.18.0] - 2026-12-04
 
-## [0.17.0] — 2026-11-25
+### Added
+- **Runtime rollback (RT-13)**: the Config → Runtime card lists every managed
+  build on disk (official + retained previous builds, with flavor and size) and
+  lets you run a previously downloaded build instead of the pinned one.
+  `POST /api/runtime/pin` switches between installed builds without downloading
+  anything (`{"pin": null}` returns to the official pin); `/api/runtime/status`
+  now reports `official_pin`, `active_pin`, `pin_override`, `rollback` and
+  `official_state`, so the UI always shows which build is actually running.
+- **External engines (G3, slice 1)**: the Launcher gains an `external` backend
+  that **adopts** OpenAI-compatible servers already running (a Strata node on
+  the LAN, Ollama, LM Studio, vLLM). The Suite never launches nor kills them:
+  it adopts them by URL with an API key and a model picker. The engine
+  selector is now **honest**: it shows which backend each endpoint really is,
+  the hierarchy rationale (the embedded runtime comes first), and when an
+  external server is the right choice. `/api/chat/endpoints` propagates each
+  endpoint's `api_key` and origin backend.
+- **Local-network guard (netguard)**: new toggle in Config. When on (the
+  default), the Suite only connects to servers on your own local network; an
+  endpoint whose host is public is tagged "outside your network" and honestly
+  refused in Chat/Benchmark (422 with an explanation) instead of quietly
+  becoming a measurement of internet latency.
+- **Per-module network toggles (G3, slices a + b)**: the master switch comes
+  with independent switches for Chat, Benchmark and Launcher, so each module
+  can adopt external servers separately (master on is the prerequisite). With
+  a module's toggle off, its external UI is hidden: engine/endpoint fields
+  appear only where the checkbox is enabled.
+- **Engine auto-detection (G3, slice 2)**: the Launcher passively detects a
+  known engine already listening on your machine (Ollama, LM Studio) via a
+  read-only `GET /api/launcher/detected-engines` probe — one short attempt
+  against each engine's `/v1/models`, no retries, nothing launched or killed.
+  When one responds, a discreet card appears under the engine selector:
+  "Detected Ollama running on 127.0.0.1:11434 — Connect"; clicking it only
+  pre-fills the External engine card (adoption remains your click). With the
+  Launcher's network permission off, it is a soft notice pointing to
+  Config → Network instead. Detection never writes config nor registers
+  endpoints, and without a listening engine it renders no UI at all.
+- **Headless CLI (G8, stage 1)**: `python -m backend.cli` from the repo root —
+   a pure HTTP client of the same local API (zero new endpoints, zero new
+   dependencies, no new binary in the build pipeline). Commands: `doctor`
+   (backend + pinned runtime + hardware), `models list|scan` (with `--kind`
+   filter and `--dir`), `launch <id>` (`--ctx/--spec/--draft/--template/--gpu`,
+   `--backend external --host`, `--dry-run` previews the exact command via
+   `preview-command`), `status`, `stop [--all]`, `logs [--follow] [--file]
+   [--tail]`, `endpoints list`, and `bench run|history|show|report -o` (a
+   `--prompt "..."` creates an ephemeral `cli-*` prompt set). Every command
+   accepts `--json` for scripting; exit codes 0/2/3 (OK / failed request with
+   the API `detail` printed / backend unreachable); base-URL resolution
+   `--base-url` > `GLYVEX_CLI_BASE_URL` > `GLYVEX_HOST`/`GLYVEX_PORT` > default.
+   Chat and config editing stay in the GUI by design (see docs/QUICKSTART).
+- **Experimental launch channel (EXP-1)**: `LaunchConfig.extra_args` lets you pass
+  `llama-server` flags the Suite doesn't model as fields yet, without waiting for
+  the app to adopt them. They are emitted **at the end of the command** (automatic
+  mode included): llama.cpp resolves a repeated flag by its last occurrence, so an
+  experimental arg overrides its builder equivalent. No allowlist of our own — the
+  capability probe is the real filter: a flag the build doesn't know is dropped and
+  reported in preview/logs, never a broken launch. Limits: long-flags `--...` with
+  their value only, max 20 tokens, and what the app owns cannot be redefined
+  (`--model/--port/--host/--api-key/--metrics/--verbosity/--log-file/--chat-template*`
+  → 422). CLI side: `launch --extra-args "..."`. The other half of the channel
+  (alternative build) already existed via RT-13. No new endpoints; UI for this
+  field comes in a later cycle.
+
+### Changed
+- **Runtime retention default**: a runtime download now keeps the most recent
+  previous build as the rollback baseline (`runtime.keep_previous_builds`,
+  0-2, default 1) instead of deleting all previous builds. `?keep_previous=true`
+  still keeps all of them; setting `0` restores the old cleanup behavior.
+- **Dependency floors raised via Dependabot (#148–#160, synced from the
+  open-source distribution)**: `fastapi>=0.165.0`, `pydantic>=2.14.4`,
+  `sqlalchemy[asyncio]>=2.1.9`, `pypdf>=7.1.1`, `python-multipart>=0.0.34`;
+  frontend ranges raised to `@tauri-apps/cli ^2.12.6`, `@tauri-apps/api
+  ^2.12.5`, `lucide-react ^1.77.0`, `react-router-dom ^7.18.6`,
+  `recharts ^3.11.0`, `i18next ^27.2.4`, `react-i18next ^18.0.3`,
+  `vitest ^5.1.1`. QA with the new floors: pytest and vitest green.
+- **Second Dependabot round (#162–#172, synced from the open-source
+  distribution)**: `httpx>=0.29.0`, `pypdf>=7.2.0`, `trafilatura>=2.4.0`;
+  frontend ranges raised to `lucide-react ^1.82.0`, `react-router-dom ^7.18.7`,
+  `recharts ^3.11.2`, `i18next ^27.2.10`, `vite ^8.4.0`, `vitest ^5.1.2`.
+  Three mutually-conflicting frontend PRs were rebased into a single coherent
+  bump (#172). QA with the new floors: pytest and vitest green.
+- **Default cloud pricing refreshed to the current 2026-12 list**: the built-in
+  seed behind "Cloud pricing" (Config) grows from 36 providers to 61 — the
+  GPT-6.2 / GPT-6.1 Terra / GPT-5.3 Codex line, Gemini 4 Carbon/Hydrogen,
+  Claude Fable/Mythos 5.2, DeepSeek V4 Pro, Llama-4 Maverick/Scout, Mistral
+  Large/Small 4, Grok 4.x, Cohere Command-A and Amazon Nova 2 join the list,
+  and two Meta rates are corrected. The default reference provider for the
+  Monitor comparison moves from `openai-gpt-4o` to `openai-gpt-6.2-sol`.
+  Configs that already saved their own pricing keep it: only fresh or reset
+  configs are affected.
+
+### Deprecated
+- **Managed `ollama` and `lm_studio` backends (G3, slice c)**: starting with
+  0.20.0 the Suite will stop starting and managing Ollama and LM Studio as its
+  own processes. This does not lose compatibility: both engines remain usable by
+  **connecting them** from the Launcher with the model already loaded in them
+  (the `external` backend covers their servers at `:11434` / `:1234` and any
+  OpenAI-compatible one). They keep working this cycle: every launch with
+  `backend: "ollama"` or `"lm_studio"` succeeds and carries a `deprecation`
+  notice in the process info (and in the MCP `launch_model` result).
+
+### Fixed
+- **Headless CLI with non-ASCII piped output (G8)**: when redirecting or piping
+  `python -m backend.cli ... --json`, Python used the Windows ANSI codepage and
+  the first character outside it (e.g. Chinese GGUF metadata descriptions)
+  crashed the command with `UnicodeEncodeError`. The CLI now reconfigures
+  stdout/stderr to UTF-8 at startup (the interactive console is unchanged; pipes
+  emit UTF-8 and no odd character can ever break the output).
+- **Benchmark 401 with external endpoints**: Benchmark now prefills the
+  `api_key` from the registered endpoints (new `endpointAuth` helper), so an
+  adopted server with a key no longer rejects the run.
+- **RT-13 tests on Linux CI**: the build fixture uses the runner's
+  `BINARY_NAME` instead of a hardcoded Windows binary.
+- **Chat/Launcher/Benchmark crashed after a reload (G3 module-permissions mirror)**:
+  `loadOnce()` resolved `undefined` when `/api/config` finished loading (its
+  `publish()` had no return), wiping the hook's initial `OFF` state so the pages
+  died on `netPerms.launcher`/`.chat`/`.benchmark` at first render. It now
+  resolves with the permissions object; regression tests added.
+- **Route errors are no longer disguised as "Updating the application"**: the
+  route error card showed the version-update spinner for any route error, hiding
+  the genuine bug above during Testing QA. Non-stale-chunk errors now render the
+  real message with a manual reload.
+
+### Security
+- **`cookie` crate at 0.18.3 (GHSA-8wcq-xq25-7fhm / CVE-2026-140014,
+  moderate)**: Dependabot alert on the `src-tauri` dependency chain. The flaw
+  only bites Unix apps that fork and then add private (encrypted) cookies on
+  the forking thread; the Suite never forks (and Windows is explicitly out of
+  scope), so the practical impact is nil. This repo already carried 0.18.3 via
+  the Tauri 2.13 lockfile; the open-source distribution was patched to 0.18.3
+  (PR #171) and the alert closed.
+- **Tauri 2.13 with native GTK3 dialogs (TAU-1)**: upgrade to Tauri 2.13 and
+  `tauri-plugin-dialog` 2.9, whose rfd 0.18 / gtk-sys 0.19 backend now
+  matches Tauri's own gtk 0.19 chain (glib 0.22.11) - closing the SEC-4
+  dependency chain with the native backend. File dialogs on Linux keep the
+  same GTK3 behavior shipped in previous releases.
+
+### Docs
+- **`models-verified` revalidation on b12359 (MV-1, NVIDIA leg)**: full-cycle
+  revalidation of Gemma 4 26B A4B UD-Q4_K_XL (131k ctx, NIAH probe at 94,807
+  prompt tokens, no regression vs the b11827 baseline), Qwen3-1.7B CPU-only
+  smoke, and a KV `f8_e4m3` vs `q8_0` A/B (f8_e4m3 strictly better on
+  VRAM/load/pp/decode with equal probe quality; not adopted as default - the
+  backend enum does not accept it today). Entries keep append-only
+  "Re-verified against" notes, EN and ES mirrors in sync.
+
+## [0.17.0] - 2026-11-25
 
 The inventory **tells what each model really is**: image and audio checkpoints are
 recognized from measured evidence and marked non-launchable where they are, the boot

@@ -22,6 +22,16 @@ Without an NVIDIA GPU, the Monitor and the Launcher degrade gracefully
 
 **Product site:** [ai-suite.glyvexgroup.com](https://ai-suite.glyvexgroup.com/) — [Glyvex AI Division](https://ai.glyvexgroup.com/)
 
+**Recommended engine:** the local llama.cpp Runtime built into Glyvex-AI-Suite.
+It is the fully optimized path: every feature of the app (launch flags, VRAM
+estimation, live vitals, speculation/MTP, vision and LoRA) works with it. The
+Suite can also use **Ollama**, **LM Studio** or a **LAN Strata node** so you
+can leverage installations you already know or models that don't fit on your
+machine; those engines run with minimal functionality and without the app's
+optimizations. Cross-engine benchmarks are available so you can compare for
+yourself: for maximum performance, use the local llama.cpp Runtime on your own
+hardware.
+
 ## What this is not
 
 Glyvex-AI-Suite manages **language models** only. It is not a replacement

@@ -878,6 +878,7 @@ def test_status_broken_meta_falls_to_missing(monkeypatch):
 def test_status_outdated_with_previous_build(monkeypatch):
     # RT-12: el pin actual no está descargado pero queda una build anterior
     # gestionada en disco → estado "outdated" (no el "missing" genérico).
+    # (RT-13) Las entradas traen además flavor/date para el selector de rollback.
     _force_windows(monkeypatch)
     old = runtime_module.runtime_dir().parent / "llama.cpp-b11146"
     old.mkdir(parents=True)
@@ -886,7 +887,9 @@ def test_status_outdated_with_previous_build(monkeypatch):
     st = runtime_module.runtime_status()
 
     assert st["state"] == "outdated"
-    assert st["previous_builds"] == [{"pin": "b11146", "size_mb": 0.0}]
+    assert st["previous_builds"] == [
+        {"pin": "b11146", "size_mb": 0.0, "flavor": None, "date": None}
+    ]
     assert st["binary_path"] is None
 
 
@@ -902,7 +905,9 @@ def test_status_missing_without_previous_build(monkeypatch):
 
 def test_status_ready_not_outdated_even_with_previous_build(monkeypatch):
     # RT-12: con el runtime del pin actual listo el estado es "ready" aunque
-    # queden builds anteriores (keep_previous): no se confunde con outdated.
+    # queden builds anteriores (retención RT-13): no se confunde con outdated.
+    # (RT-13) previous_builds se expone TAMBIÉN en ready: es el inventario que
+    # la UI muestra como opciones de rollback.
     _force_windows(monkeypatch)
     old = runtime_module.runtime_dir().parent / "llama.cpp-b11146"
     old.mkdir(parents=True)
@@ -918,7 +923,168 @@ def test_status_ready_not_outdated_even_with_previous_build(monkeypatch):
     st = runtime_module.runtime_status()
 
     assert st["state"] == "ready"
+    assert st["previous_builds"] == [
+        {"pin": "b11146", "size_mb": 0.0, "flavor": None, "date": None}
+    ]
+
+
+# --------------------------------------------------------------------------
+# Rollback de runtime (RT-13): pin efectivo, override con guard, set_runtime_pin
+# --------------------------------------------------------------------------
+
+
+def _install_build(tmp_path_runtime_parent, pin: str) -> Path:
+    """Simula una build gestionada instalada: dir + binario + meta ready."""
+    d = tmp_path_runtime_parent / f"llama.cpp-{pin}"
+    d.mkdir(parents=True, exist_ok=True)
+    # BINARY_NAME y no un literal ".exe": el helper debe escribir exactamente lo
+    # que _build_ready() busca, y BINARY_NAME se congela al importar runtime
+    # según el SO del runner (en CI Linux es "llama-server" aunque el test
+    # fuerce platform.system()="Windows").
+    (d / runtime_module.BINARY_NAME).write_bytes(b"EXE")
+    (d / runtime_module.META_FILENAME).write_text(
+        json.dumps({"state": "ready", "build": pin, "source": "official",
+                    "date": "2026-01-01T00:00:00+00:00"}),
+        encoding="utf-8",
+    )
+    return d
+
+
+def test_active_pin_default_es_oficial(monkeypatch):
+    _force_windows(monkeypatch)
+    assert runtime_module.active_pin() == runtime_module.RUNTIME_PIN
+    assert runtime_module.runtime_dir() == runtime_module.official_runtime_dir()
+
+
+def test_active_pin_usa_override_con_build_instalada(monkeypatch):
+    import config as config_module
+    _force_windows(monkeypatch)
+    old = _install_build(runtime_module.runtime_dir().parent, "b11146")
+    config_module.config.set("runtime.pin_override", "b11146")
+
+    assert runtime_module.active_pin() == "b11146"
+    assert runtime_module.runtime_dir() == old
+    # La cascada de launch usa la build en vigor (RT-13): el binario del pin
+    # rollback, no el del oficial ausente.
+    assert runtime_module.resolve_binary() == str(old / runtime_module.BINARY_NAME)
+
+
+def test_active_pin_degrada_oficial_si_el_override_no_esta_en_disco(monkeypatch):
+    # El override es una intención; si su build ya no está (reset, borrado a
+    # mano), el runtime NO puede quedar sin binario: degrada al oficial.
+    import config as config_module
+    _force_windows(monkeypatch)
+    config_module.config.set("runtime.pin_override", "b11146")
+
+    assert runtime_module.active_pin() == runtime_module.RUNTIME_PIN
+    assert runtime_module.runtime_dir() == runtime_module.official_runtime_dir()
+
+
+def test_active_pin_ignora_override_con_formato_invalido(monkeypatch):
+    # El valor viene de config.json (POST /api/config acepta patches abiertos):
+    # un '../evil' no puede escapar de runtime/ ni pasar como pin.
+    import config as config_module
+    _force_windows(monkeypatch)
+    config_module.config.set("runtime.pin_override", "../evil")
+
+    assert runtime_module.get_pin_override() == ""
+    assert runtime_module.runtime_dir() == runtime_module.official_runtime_dir()
+    # Ni siquiera se crea la dir caprichosa.
+    assert not (runtime_module.DATA_DIR / "runtime" / "llama.cpp-../evil").exists()
+
+
+def test_status_expose_rollback_activos(monkeypatch):
+    _force_windows(monkeypatch)
+    import config as config_module
+    _install_build(runtime_module.runtime_dir().parent, "b11146")
+    config_module.config.set("runtime.pin_override", "b11146")
+
+    st = runtime_module.runtime_status()
+
+    assert st["state"] == "ready"
+    assert st["pin"] == runtime_module.RUNTIME_PIN
+    assert st["official_pin"] == runtime_module.RUNTIME_PIN
+    assert st["active_pin"] == "b11146"
+    assert st["pin_override"] == "b11146"
+    assert st["rollback"] is True
+    assert st["build"] == "b11146"
+    # La build oficial NO está instalada y NO es huérfana (no entra en
+    # previous_builds): official_state informa que hace falta un download para
+    # volver a ella.
+    assert st["official_state"] == "missing"
     assert st["previous_builds"] == []
+
+
+def test_status_rollback_oficial_tambien_instalado(monkeypatch):
+    # Caso normal tras un bump con retención 1 + rollback: ambas builds en
+    # disco. previous_builds expone la OFICIAL como opción de vuelta, y
+    # official_state='ready' le dice a la UI que volver es inmediato.
+    _force_windows(monkeypatch)
+    import config as config_module
+    _install_build(runtime_module.runtime_dir().parent, "b11146")
+    runtime_module.official_runtime_dir().mkdir(parents=True, exist_ok=True)
+    (runtime_module.official_runtime_dir() / runtime_module.BINARY_NAME).write_bytes(b"NEW")
+    config_module.config.set("runtime.pin_override", "b11146")
+
+    st = runtime_module.runtime_status()
+
+    assert st["state"] == "ready"
+    assert st["active_pin"] == "b11146"
+    assert st["official_state"] == "ready"
+    assert st["previous_builds"] == [
+        {"pin": runtime_module.RUNTIME_PIN, "size_mb": 0.0, "flavor": None,
+         "date": None},
+    ]
+
+
+def test_set_runtime_pin_aplica_y_persiste(monkeypatch):
+    import config as config_module
+    _force_windows(monkeypatch)
+    _install_build(runtime_module.runtime_dir().parent, "b11146")
+
+    st = runtime_module.set_runtime_pin("b11146")
+
+    assert st["active_pin"] == "b11146"
+    assert config_module.config.get("runtime.pin_override") == "b11146"
+
+
+def test_set_runtime_pin_rechaza_formato_invalido(monkeypatch):
+    _force_windows(monkeypatch)
+    with pytest.raises(ValueError, match="Formato de pin"):
+        runtime_module.set_runtime_pin("11146")
+
+
+def test_set_runtime_pin_rechaza_build_no_instalada(monkeypatch):
+    _force_windows(monkeypatch)
+    with pytest.raises(ValueError, match="No hay una build instalada"):
+        runtime_module.set_runtime_pin("b99999")
+
+
+def test_set_runtime_pin_null_vuelve_al_oficial(monkeypatch):
+    import config as config_module
+    _force_windows(monkeypatch)
+    _install_build(runtime_module.runtime_dir().parent, "b11146")
+    runtime_module.set_runtime_pin("b11146")
+
+    st = runtime_module.set_runtime_pin(None)
+
+    assert st["active_pin"] == runtime_module.RUNTIME_PIN
+    assert st["pin_override"] is None
+    assert config_module.config.get("runtime.pin_override") == ""
+
+
+def test_set_runtime_pin_ignora_pin_oficial_como_override(monkeypatch):
+    # Elegir el propio pin oficial no es un rollback: se normaliza a "sin
+    # override" para que status no reporte rollback fantasma.
+    import config as config_module
+    _force_windows(monkeypatch)
+    runtime_module.official_runtime_dir().mkdir(parents=True, exist_ok=True)
+    (runtime_module.official_runtime_dir() / runtime_module.BINARY_NAME).write_bytes(b"NEW")
+
+    st = runtime_module.set_runtime_pin(runtime_module.RUNTIME_PIN)
+
+    assert st["rollback"] is False
+    assert config_module.config.get("runtime.pin_override") == ""
 
 
 # --------------------------------------------------------------------------
@@ -1259,13 +1425,13 @@ async def test_download_base_failure_is_error(monkeypatch, tmp_path):
 
 
 # --------------------------------------------------------------------------
-# download_runtime — cleanup de huérfanos (un bump de pin no deja la vieja)
+# download_runtime — retención de builds anteriores (RT-13)
 # --------------------------------------------------------------------------
 
 
-async def test_download_cleanup_removes_orphaned_previous_build(monkeypatch, tmp_path):
-    # Un bump de pin deja la dir vieja (llama.cpp-<old>) huérfana y duplica el
-    # disco (~700 MB). Por defecto (keep_previous=False) el download la borra.
+async def test_download_retention_default_keeps_previous_build(monkeypatch, tmp_path):
+    # RT-13: el default de descarga cambió — con retención 1 la build anterior
+    # sobrevive como baseline del rollback (antes se borraba siempre).
     _setup_download(monkeypatch, tmp_path, "cpu")
     old = tmp_path / "runtime" / "llama.cpp-b11146"
     old.mkdir(parents=True)
@@ -1284,7 +1450,56 @@ async def test_download_cleanup_removes_orphaned_previous_build(monkeypatch, tmp
 
     assert st["state"] == "ready"
     assert runtime_module.runtime_dir().exists()
-    assert not old.exists()  # huérfano eliminado (reemplazo por defecto)
+    assert old.exists()  # conservada por la retención default (1)
+
+
+async def test_download_retention_zero_removes_previous_build(monkeypatch, tmp_path):
+    # keep_previous_builds=0 = comportamiento legado (limpieza total): el choice
+    # explícito sigue disponible para quien no quiere pagar el disco extra.
+    import config as config_module
+    config_module.config.set("runtime.keep_previous_builds", 0)
+    _setup_download(monkeypatch, tmp_path, "cpu")
+    old = tmp_path / "runtime" / "llama.cpp-b11146"
+    old.mkdir(parents=True)
+    (old / "llama-server.exe").write_bytes(b"OLD")
+    bodies = _stub_sources(
+        monkeypatch, _zip_bytes({"llama-server.exe": b"EXE", "llama.dll": b"LIB"}),
+        None, "cpu",
+    )
+    _patch_transport(monkeypatch, lambda req: httpx.Response(200, content=bodies[req.url]))
+
+    st = await runtime_module.download_runtime()
+
+    assert st["state"] == "ready"
+    assert not old.exists()  # huérfano eliminado (retención 0)
+
+
+async def test_download_retention_keeps_only_the_newest(monkeypatch, tmp_path):
+    # Con dos huérfanos y retención 1 sobrevive la MÁS RECIENTE por fecha de
+    # meta; la más vieja se borra (el disco se acota, el rollback apunta a la
+    # build anterior al bump, que es la candidate natural).
+    import config as config_module
+    config_module.config.set("runtime.keep_previous_builds", 1)
+    _setup_download(monkeypatch, tmp_path, "cpu")
+    for pin, date in (("b11146", "2026-01-01T00:00:00+00:00"),
+                      ("b11500", "2026-09-01T00:00:00+00:00")):
+        d = tmp_path / "runtime" / f"llama.cpp-{pin}"
+        d.mkdir(parents=True)
+        (d / "llama-server.exe").write_bytes(b"OLD")
+        (d / runtime_module.META_FILENAME).write_text(
+            json.dumps({"state": "ready", "build": pin, "source": "official", "date": date}),
+            encoding="utf-8",
+        )
+    bodies = _stub_sources(
+        monkeypatch, _zip_bytes({"llama-server.exe": b"EXE", "llama.dll": b"LIB"}),
+        None, "cpu",
+    )
+    _patch_transport(monkeypatch, lambda req: httpx.Response(200, content=bodies[req.url]))
+
+    await runtime_module.download_runtime()
+
+    assert not (tmp_path / "runtime" / "llama.cpp-b11146").exists()
+    assert (tmp_path / "runtime" / "llama.cpp-b11500").exists()
 
 
 async def test_download_keep_previous_preserves_orphan(monkeypatch, tmp_path):

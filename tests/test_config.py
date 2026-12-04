@@ -104,9 +104,15 @@ def test_defaults_de_display_y_exports():
 def test_default_de_runtime_para_aceleracion():
     # RT-10 B2: sin elección guardada el runtime usa el default del catálogo
     # (Vulkan primero en AMD); la selección vive en runtime.accel.
+    # (RT-13) El esquema trae además el rollback: sin override y retención 1
+    # (la build anterior más reciente sobrevive a un download como baseline).
     import config as config_module
 
-    assert config_module.Config().defaults()["runtime"] == {"accel": None}
+    assert config_module.Config().defaults()["runtime"] == {
+        "accel": None,
+        "pin_override": "",
+        "keep_previous_builds": 1,
+    }
 
 
 async def test_runtime_accel_roundtrip(client):
@@ -114,7 +120,11 @@ async def test_runtime_accel_roundtrip(client):
     # no valida el parche (MON-2): la validación vive en la lectura
     # (config.get_runtime_accel_choice → cubierto en test_runtime_api.py).
     data = (await client.get("/api/config")).json()
-    assert data["runtime"] == {"accel": None}
+    assert data["runtime"] == {
+        "accel": None,
+        "pin_override": "",
+        "keep_previous_builds": 1,
+    }
 
     await client.post("/api/config", json={"runtime": {"accel": "rocm"}})
     data = (await client.get("/api/config")).json()
@@ -122,7 +132,11 @@ async def test_runtime_accel_roundtrip(client):
 
     await client.post("/api/config/reset")
     data = (await client.get("/api/config")).json()
-    assert data["runtime"] == {"accel": None}
+    assert data["runtime"] == {
+        "accel": None,
+        "pin_override": "",
+        "keep_previous_builds": 1,
+    }
 
 
 def test_redaccion_de_secretos_en_el_log():

@@ -28,16 +28,23 @@ euphemisms, what leaves your machine and what does not.
 
 ## What DOES go out to the network (and why)
 
-The only outbound network traffic is when **the model invokes a chat tool**,
-and only with the providers you have active:
+The only outbound network traffic is when **you** decide it:
 
-- **Web search** — DuckDuckGo by default (no API key, no Docker).
-  Optional: SearXNG (local), Brave and Tavily (require an API key).
-- **URL fetch** — downloads the content of the URL the model asks for.
-  Blocks private hosts by default (`tools.allow_private_hosts`).
+- **The model invokes a chat tool**, and only with the providers you have
+  active:
+  - **Web search** — DuckDuckGo by default (no API key, no Docker).
+    Optional: SearXNG (local), Brave and Tavily (require an API key).
+  - **URL fetch** — downloads the content of the URL the model asks for.
+    Blocks private hosts by default (`tools.allow_private_hosts`).
+- **An external engine you adopted**, in which case your prompts go to the
+  machine where that server runs. The **local-network guard** is on by
+  default: the Suite only connects to servers on your own network, and an
+  endpoint with a public host is honestly refused until you explicitly turn
+  the guard off (Config, master + per-module switches). With the guard on,
+  this traffic never leaves your network.
 
-If you do not use those tools, there is no outbound network traffic. See
-[`searxng/README.md`](searxng/README.md).
+If you do not use those tools and do not enable servers outside your network,
+there is no outbound network traffic. See [`searxng/README.md`](searxng/README.md).
 
 ### Clarification about `/metrics`
 
@@ -76,6 +83,9 @@ the same in expert mode (`binary_path`) or with Ollama/LM Studio.
   case it **requires authentication** that you would have to implement; it is
   not included.
 - **Restricted CORS** to the origins you list in `GLYVEX_CORS_ORIGINS`.
+- **Local-network guard on by default (G3)** — with the Config toggle on, the
+  Suite only connects to servers on your own network from Chat, Benchmark and
+  Launcher; public hosts are tagged as "outside your network" and refused.
 - **Local API keys** — `BRAVE_API_KEY`/`TAVILY_API_KEY` are read from the
   environment variables or from `data/config.json`, which is not committed.
 - **`data/config.json` not versioned** — the public template is
@@ -85,5 +95,7 @@ the same in expert mode (`binary_path`) or with Ollama/LM Studio.
 
 - Run the app without internet: everything works except the search/fetch of
   the model's tools.
-- Check `backend/tools.py` (the only outbound HTTP calls) and
-  `backend/main.py` (there are no pollers sending to external servers).
+- Check `backend/tools.py` (the tool HTTP calls) and `backend/netguard.py`
+  (the local-network guard: with the defaults no connection leaves your
+  network) and `backend/main.py` (there are no pollers sending to external
+  servers).

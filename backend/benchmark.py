@@ -39,6 +39,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import delete, select, update
 
 from chat import ThinkingStreamParser
+import netguard
 from stream_metrics import StreamMetrics, reasoning_from_delta
 from paths import BUNDLE_DIR, DATA_DIR
 from database import (
@@ -1297,6 +1298,10 @@ async def create_set(prompt_set: PromptSet) -> PromptSet:
 
 @router.post("/run", response_model=BenchmarkRun)
 async def start_run(cfg: BenchmarkConfig) -> BenchmarkRun:
+    # G3 guard de red local: un endpoint fuera de la red no se benchmea (sería
+    # un medidor de latencia de internet, no del hardware; ver netguard.py).
+    if not netguard.url_allowed(cfg.endpoint, "benchmark"):
+        raise HTTPException(status_code=422, detail=netguard.rejection_text(cfg.endpoint, "benchmark"))
     return await manager.start(cfg)
 
 
@@ -1360,6 +1365,10 @@ async def judge_run(run_id: str, req: JudgeRequest) -> StreamingResponse:
       data: {"evaluated": N, "total": M, "current_prompt": "...", "current_score": 8}
       data: {"status": "complete", "avg_score": 7.3, "evaluated": M, "total": M}
     """
+    # G3 guard de red: el endpoint del juez también pasa por el guard (es una
+    # conexión del backend, elegida por el usuario en Reports).
+    if not netguard.url_allowed(req.endpoint, "benchmark"):
+        raise HTTPException(status_code=422, detail=netguard.rejection_text(req.endpoint, "benchmark"))
 
     def sse(payload: dict[str, Any]) -> str:
         return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"

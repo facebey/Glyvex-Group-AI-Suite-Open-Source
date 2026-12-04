@@ -248,23 +248,37 @@ class CloudPricingProvider(BaseModel):
 
 
 def _default_cloud_pricing_providers() -> list[CloudPricingProvider]:
-    # Valores de referencia: lista cerrada de Fabian (Files/Pricing
-    # Providers/pricing.json, verificada 2026-10). Cambian seguido, así que
-    # son editables desde Config → "Precios de nube" sin tocar código.
+    # Valores de referencia: lista vigente de Fabian (2026-12), promovida desde
+    # la instancia Testing y respaldada en Files/completed/
+    # investigaciones-concluidas/pricing-providers/pricing-2026-12.json.
+    # Cambian seguido, así que son editables desde Config → "Precios de nube"
+    # sin tocar código.
     # Los nombres con notas de vigencia ("desde 1-dic-2026", "horario pico")
     # se copian tal cual: la vigencia es información para el usuario, no
     # lógica de la app (la app no hace billing).
     return [
+        CloudPricingProvider(id="openai-gpt-6.2-astra", name="OpenAI GPT-6.2 Astra (prompts hasta 272k tokens)",
+                             input_per_mtok=8.0, output_per_mtok=40.0, cache_read_per_mtok=0.4),
+        CloudPricingProvider(id="openai-gpt-6.2-sol", name="OpenAI GPT-6.2 Sol (prompts hasta 272k tokens)",
+                             input_per_mtok=2.0, output_per_mtok=10.0, cache_read_per_mtok=0.1),
         CloudPricingProvider(id="openai-gpt-6-astra", name="OpenAI GPT-6 Astra",
                              input_per_mtok=10.0, output_per_mtok=50.0, cache_read_per_mtok=1.0),
         CloudPricingProvider(id="openai-gpt-6.1-sol", name="OpenAI GPT-6.1 Sol",
                              input_per_mtok=2.0, output_per_mtok=10.0, cache_read_per_mtok=0.1),
+        CloudPricingProvider(id="openai-gpt-6.1-terra", name="OpenAI GPT-6.1 Terra",
+                             input_per_mtok=1.0, output_per_mtok=5.0, cache_read_per_mtok=0.05),
         CloudPricingProvider(id="openai-gpt-6-luna", name="OpenAI GPT-6 Luna",
                              input_per_mtok=0.1, output_per_mtok=0.5, cache_read_per_mtok=0.01),
+        CloudPricingProvider(id="openai-gpt-5.3-codex", name="OpenAI GPT-5.3 Codex",
+                             input_per_mtok=1.75, output_per_mtok=14.0, cache_read_per_mtok=0.175),
         CloudPricingProvider(id="openai-gpt-4o", name="OpenAI GPT-4o",
                              input_per_mtok=2.5, output_per_mtok=10.0, cache_read_per_mtok=1.25),
         CloudPricingProvider(id="openai-gpt-4.1", name="OpenAI GPT-4.1",
                              input_per_mtok=2.0, output_per_mtok=8.0, cache_read_per_mtok=0.5),
+        CloudPricingProvider(id="anthropic-claude-fable-5.2", name="Anthropic Claude Fable 5.2",
+                             input_per_mtok=8.0, output_per_mtok=40.0, cache_read_per_mtok=0.2),
+        CloudPricingProvider(id="anthropic-claude-mythos-5.2", name="Anthropic Claude Mythos 5.2 (acceso verificado)",
+                             input_per_mtok=8.0, output_per_mtok=40.0, cache_read_per_mtok=0.2),
         CloudPricingProvider(id="anthropic-claude-fable-5.1", name="Anthropic Claude Fable 5.1",
                              input_per_mtok=10.0, output_per_mtok=50.0, cache_read_per_mtok=0.25),
         CloudPricingProvider(id="anthropic-claude-opus-5.5", name="Anthropic Claude Opus 5.5",
@@ -281,6 +295,12 @@ def _default_cloud_pricing_providers() -> list[CloudPricingProvider]:
                              input_per_mtok=2.0, output_per_mtok=10.0, cache_read_per_mtok=0.1),
         CloudPricingProvider(id="google-gemini-4-argon-dec2026", name="Google Gemini 4 Argon (desde 1-dic-2026)",
                              input_per_mtok=4.0, output_per_mtok=20.0, cache_read_per_mtok=0.2),
+        CloudPricingProvider(id="google-gemini-4-carbon", name="Google Gemini 4 Carbon (tarifa vigente hasta 30-nov-2026)",
+                             input_per_mtok=2.0, output_per_mtok=10.0, cache_read_per_mtok=0.1),
+        CloudPricingProvider(id="google-gemini-4-carbon-dec2026", name="Google Gemini 4 Carbon (desde 1-dic-2026)",
+                             input_per_mtok=4.0, output_per_mtok=20.0, cache_read_per_mtok=0.2),
+        CloudPricingProvider(id="google-gemini-4-hydrogen", name="Google Gemini 4 Hydrogen",
+                             input_per_mtok=1.5, output_per_mtok=7.5, cache_read_per_mtok=0.075),
         CloudPricingProvider(id="google-gemini-3.8-flash", name="Google Gemini 3.8 Flash (tarifa introductoria hasta 31-dic-2026)",
                              input_per_mtok=0.75, output_per_mtok=3.75, cache_read_per_mtok=0.075),
         CloudPricingProvider(id="google-gemini-3.8-flash-2027", name="Google Gemini 3.8 Flash (desde 1-ene-2027)",
@@ -293,6 +313,12 @@ def _default_cloud_pricing_providers() -> list[CloudPricingProvider]:
                              input_per_mtok=1.25, output_per_mtok=10.0, cache_read_per_mtok=0.125),
         CloudPricingProvider(id="google-gemini-2.5-flash", name="Google Gemini 2.5 Flash",
                              input_per_mtok=0.3, output_per_mtok=2.5, cache_read_per_mtok=0.03),
+        CloudPricingProvider(id="google-gemini-2.5-flash-lite", name="Google Gemini 2.5 Flash-Lite",
+                             input_per_mtok=0.1, output_per_mtok=0.4, cache_read_per_mtok=0.01),
+        CloudPricingProvider(id="deepseek-v4-pro", name="DeepSeek V4 Pro (horario pico)",
+                             input_per_mtok=1.32, output_per_mtok=3.96, cache_read_per_mtok=0.044),
+        CloudPricingProvider(id="deepseek-v4-pro-offpeak", name="DeepSeek V4 Pro (fuera de pico)",
+                             input_per_mtok=0.66, output_per_mtok=1.98, cache_read_per_mtok=0.022),
         CloudPricingProvider(id="deepseek-v4.1-flash", name="DeepSeek V4.1 Flash (horario pico)",
                              input_per_mtok=0.3, output_per_mtok=1.2, cache_read_per_mtok=0.006),
         CloudPricingProvider(id="deepseek-v4.1-flash-offpeak", name="DeepSeek V4.1 Flash (fuera de pico)",
@@ -301,26 +327,52 @@ def _default_cloud_pricing_providers() -> list[CloudPricingProvider]:
                              input_per_mtok=0.55, output_per_mtok=2.19, cache_read_per_mtok=0.14),
         CloudPricingProvider(id="deepseek-v3", name="DeepSeek V3",
                              input_per_mtok=0.27, output_per_mtok=1.1, cache_read_per_mtok=0.07),
+        CloudPricingProvider(id="meta-llama-4-maverick", name="Meta Llama 4 Maverick (tarifa promedio proveedores API)",
+                             input_per_mtok=0.25, output_per_mtok=0.87, cache_read_per_mtok=0.0),
+        CloudPricingProvider(id="meta-llama-4-scout", name="Meta Llama 4 Scout (tarifa promedio proveedores API)",
+                             input_per_mtok=0.18, output_per_mtok=0.59, cache_read_per_mtok=0.0),
         CloudPricingProvider(id="meta-llama-3.3-70b-instruct", name="Meta Llama 3.3 70B Instruct",
-                             input_per_mtok=0.88, output_per_mtok=0.88, cache_read_per_mtok=0.0),
+                             input_per_mtok=0.59, output_per_mtok=0.79, cache_read_per_mtok=0.0),
         CloudPricingProvider(id="meta-llama-3.1-405b-instruct", name="Meta Llama 3.1 405B Instruct",
                              input_per_mtok=3.5, output_per_mtok=3.5, cache_read_per_mtok=0.0),
         CloudPricingProvider(id="meta-llama-3.1-8b-instruct", name="Meta Llama 3.1 8B Instruct",
-                             input_per_mtok=0.1, output_per_mtok=0.1, cache_read_per_mtok=0.0),
+                             input_per_mtok=0.02, output_per_mtok=0.05, cache_read_per_mtok=0.0),
+        CloudPricingProvider(id="mistral-large-4", name="Mistral Large 4",
+                             input_per_mtok=0.7, output_per_mtok=2.1, cache_read_per_mtok=0.07),
+        CloudPricingProvider(id="mistral-small-4", name="Mistral Small 4",
+                             input_per_mtok=0.15, output_per_mtok=0.6, cache_read_per_mtok=0.015),
         CloudPricingProvider(id="mistral-large-2", name="Mistral Large 2",
                              input_per_mtok=2.0, output_per_mtok=6.0, cache_read_per_mtok=0.5),
         CloudPricingProvider(id="mistral-small-3", name="Mistral Small 3",
                              input_per_mtok=0.2, output_per_mtok=0.6, cache_read_per_mtok=0.05),
         CloudPricingProvider(id="mistral-codestral", name="Mistral Codestral",
                              input_per_mtok=0.3, output_per_mtok=0.9, cache_read_per_mtok=0.08),
+        CloudPricingProvider(id="xai-grok-4.7", name="xAI Grok 4.7 (prompts hasta 200k tokens)",
+                             input_per_mtok=2.0, output_per_mtok=6.0, cache_read_per_mtok=0.5),
+        CloudPricingProvider(id="xai-grok-4.6", name="xAI Grok 4.6 (prompts hasta 200k tokens)",
+                             input_per_mtok=2.0, output_per_mtok=6.0, cache_read_per_mtok=0.5),
+        CloudPricingProvider(id="xai-grok-4.3", name="xAI Grok 4.3 (prompts hasta 200k tokens)",
+                             input_per_mtok=1.25, output_per_mtok=2.5, cache_read_per_mtok=0.2),
+        CloudPricingProvider(id="xai-grok-build-0.1", name="xAI Grok Build 0.1 (prompts hasta 200k tokens)",
+                             input_per_mtok=1.0, output_per_mtok=2.0, cache_read_per_mtok=0.2),
         CloudPricingProvider(id="xai-grok-2", name="xAI Grok 2",
                              input_per_mtok=2.0, output_per_mtok=10.0, cache_read_per_mtok=0.2),
         CloudPricingProvider(id="xai-grok-vision-beta", name="xAI Grok Vision Beta",
                              input_per_mtok=5.0, output_per_mtok=15.0, cache_read_per_mtok=0.5),
+        CloudPricingProvider(id="cohere-command-a", name="Cohere Command A",
+                             input_per_mtok=2.5, output_per_mtok=10.0, cache_read_per_mtok=0.0),
+        CloudPricingProvider(id="cohere-command-a-plus", name="Cohere Command A+",
+                             input_per_mtok=0.3, output_per_mtok=1.5, cache_read_per_mtok=0.15),
+        CloudPricingProvider(id="cohere-command-r7b", name="Cohere Command R7B",
+                             input_per_mtok=0.037, output_per_mtok=0.15, cache_read_per_mtok=0.0),
         CloudPricingProvider(id="cohere-command-r-plus", name="Cohere Command R+",
                              input_per_mtok=2.5, output_per_mtok=10.0, cache_read_per_mtok=0.25),
         CloudPricingProvider(id="cohere-command-r", name="Cohere Command R",
                              input_per_mtok=0.15, output_per_mtok=0.6, cache_read_per_mtok=0.015),
+        CloudPricingProvider(id="amazon-nova-2-pro", name="Amazon Nova 2 Pro",
+                             input_per_mtok=1.25, output_per_mtok=10.0, cache_read_per_mtok=0.3125),
+        CloudPricingProvider(id="amazon-nova-2-lite", name="Amazon Nova 2 Lite (Amazon Bedrock)",
+                             input_per_mtok=0.3, output_per_mtok=2.5, cache_read_per_mtok=0.075),
         CloudPricingProvider(id="amazon-nova-pro", name="Amazon Nova Pro",
                              input_per_mtok=0.8, output_per_mtok=3.2, cache_read_per_mtok=0.2),
         CloudPricingProvider(id="amazon-nova-lite", name="Amazon Nova Lite",
@@ -339,7 +391,7 @@ class CloudPricingConfig(BaseModel):
     """
 
     currency: str = "USD"
-    default_provider_id: str = "openai-gpt-4o"
+    default_provider_id: str = "openai-gpt-6.2-sol"
     providers: list[CloudPricingProvider] = Field(
         default_factory=_default_cloud_pricing_providers
     )
@@ -356,6 +408,18 @@ class RuntimeConfig(BaseModel):
     """
 
     accel: Literal["vulkan", "rocm"] | None = None
+    # (RT-13) Rollback de runtime: pin gestionado a usar EN VEZ del pin oficial
+    # (p. ej. "b11827"). Vacío = pin oficial. Es una ELECCIÓN con guard en la
+    # lectura: la build realmente en uso se resuelve en runtime.active_pin()
+    # (un override cuya build no está en disco degrada al oficial) y se expone
+    # en /api/runtime/status como active_pin.
+    pin_override: str = ""
+    # (RT-13) Builds gestionadas ANTERIORES a conservar tras un download
+    # (baseline del rollback). 0 = comportamiento legado (se borran todas);
+    # 1 = default nuevo. El techo 2 mantiene el disco acotado (~700 MB/build).
+    # El parámetro ?keep_previous=true del download (RT-12) sigue conservando
+    # todas: manda sobre esta política.
+    keep_previous_builds: int = Field(default=1, ge=0, le=2)
 
 
 class LogsConfig(BaseModel):
@@ -368,6 +432,23 @@ class LogsConfig(BaseModel):
     """
 
     rotate_keep: int = 3
+
+
+class NetworkGuardConfig(BaseModel):
+    """(G3 guard de red local) La Suite por defecto solo conecta servidores de tu
+    red (loopback/RFC1918/ULA/link-local). El toggle maestro es el escape hatch
+    para quien dirige su PROPIO server por hostname público (tunnel/DDNS), y desde
+    la rodaja «toggles por módulo» (2026-12-03, decisión de consolidación de
+    motores) el permiso se habilitó además módulo por módulo: el maestro abre la
+    puerta y cada sub-toggle habilita SOLO ese módulo (Chat / Benchmark /
+    servidores externos en el Launcher), default OFF. El guard de resolución
+    local sigue activo en cualquier combinación: el toggle afloja el rechazo,
+    nunca valida por sí solo. Diseño: backend/netguard.py."""
+
+    allow_external_endpoints: bool = False
+    allow_external_chat: bool = False
+    allow_external_benchmark: bool = False
+    allow_external_launcher: bool = False
 
 
 class AgentBridgeConfig(BaseModel):
@@ -404,6 +485,7 @@ class ConfigSchema(BaseModel):
     stt: STTConfig = Field(default_factory=STTConfig)
     tts: TTSConfig = Field(default_factory=TTSConfig)
     runtime: RuntimeConfig = Field(default_factory=RuntimeConfig)
+    network: NetworkGuardConfig = Field(default_factory=NetworkGuardConfig)
     agent_bridge: AgentBridgeConfig = Field(default_factory=AgentBridgeConfig)
     mcp_server: McpServerConfig = Field(default_factory=McpServerConfig)
     logs: LogsConfig = Field(default_factory=LogsConfig)
@@ -535,3 +617,27 @@ def get_runtime_accel_choice() -> str | None:
         return RuntimeConfig.model_validate(config.get("runtime") or {}).accel
     except (ValidationError, TypeError):
         return None
+
+
+def get_runtime_pin_override() -> str:
+    """(RT-13) Pin de rollback configurado (config.runtime.pin_override). Mismo
+    patrón que get_runtime_accel_choice: la garantía vive en la lectura — lo que
+    no valida como RuntimeConfig se trata como "sin override" → pin oficial. La
+    build realmente en uso la resuelve runtime.active_pin() (un override cuya
+    build no está en disco degrada al oficial) y se expone en /api/runtime/
+    status como active_pin."""
+    try:
+        return RuntimeConfig.model_validate(config.get("runtime") or {}).pin_override
+    except (ValidationError, TypeError):
+        return ""
+
+
+def get_runtime_keep_previous_builds() -> int:
+    """(RT-13) Cantidad de builds gestionadas anteriores a conservar tras un
+    download (config.runtime.keep_previous_builds, 0..2). Default de lectura 1:
+    un valor roto no debe borrar la baseline del rollback; 0 es el choice
+    explícito del comportamiento legado (limpieza total)."""
+    try:
+        return RuntimeConfig.model_validate(config.get("runtime") or {}).keep_previous_builds
+    except (ValidationError, TypeError):
+        return 1

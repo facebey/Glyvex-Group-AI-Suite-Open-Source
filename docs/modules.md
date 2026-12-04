@@ -40,6 +40,18 @@ stop/restart (SIGTERM→SIGKILL).
   flags that build does not know (with a warning), so the app works against
   different builds without breaking. See
   [launcher-params.md](launcher-params.md) for the full parameter reference.
+- **External backend (G3):** beyond launching processes, the Launcher
+  **adopts** OpenAI-compatible servers already running (a Strata node on the
+  LAN, Ollama, LM Studio, vLLM) by URL + API key with a model picker; the
+  Suite never launches nor kills them. The engine selector shows which backend
+  each endpoint really is and the hierarchy rationale (the embedded runtime
+  comes first).
+- **Local-network guard (`netguard.py`):** with the Config toggle on (the
+  default) the Suite only connects to hosts on your own local network, and an
+  endpoint with a public hostname is tagged "outside your network" in the UI.
+  Config carries the master switch plus per-module switches for Chat,
+  Benchmark and Launcher; with a module off, its external engine/endpoint
+  fields are hidden.
 
 ## M3 — Chat
 
@@ -59,6 +71,9 @@ JSON/Markdown.
 - **Speech to text:** microphone in the composer (Web Speech API in the
   browser, fallback to **faster-whisper** in the backend, configurable
   language, default es-AR). See [speech-to-text.md](speech-to-text.md).
+- **Endpoints:** Chat talks to any registered endpoint — one started by the
+  Launcher or an adopted external server (with its propagated `api_key`). All
+  of them pass the network guard (see M2).
 
 ## M4 — Benchmark
 
@@ -67,7 +82,10 @@ logic, Spanish, network infrastructure) — extensible with **custom sets**
 (CRUD) — run as a cancelable `asyncio.Task`, with progress over WebSocket,
 per-prompt scoring (automatic keywords, optional **LLM judge**, manual
 score), self-contained HTML report, run history in SQLite, run comparison
-and `/reports` view with Recharts graphs.
+and `/reports` view with Recharts graphs. The benchmarked endpoint (and the
+optional LLM judge's) passes the network guard (see M2): an endpoint outside
+your network is honestly refused (422) instead of being benchmarked as if it
+measured your hardware.
 
 ## M5 — Monitor
 

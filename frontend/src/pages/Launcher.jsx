@@ -41,6 +41,7 @@ import { useNavigate } from "react-router-dom";
 import { useLlmStream } from "../hooks/useLlmStream.js";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useDisplay, CONFIG_SAVED_EVENT } from "../lib/metricsDisplay.js";
+import { useNetworkModules } from "../lib/networkModules.js";
 import { useTranslation } from "react-i18next";
 import CollapsiblePanel from "../components/ui/CollapsiblePanel.jsx";
 import BrowseButton from "../components/ui/BrowseButton.jsx";
@@ -71,6 +72,7 @@ import {
   templateVisionIntent,
   visionIntentFromState,
 } from "../lib/visionRelink.js";
+import { fetchDetectedEngines, resolveDetectionCards } from "../lib/detectEngines.js";
 
 // Espejo de SAMPLING_PRESETS de backend/launcher.py. Vive acá para poder
 // previsualizar los valores sin round-trip; si cambian en el backend, hay
@@ -1710,12 +1712,235 @@ function LogTerminal({ processId }) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// G3 rodaja 1: motor externo — adoptar un servidor OpenAI-compatible YA
+// corriendo (Ollama, LM Studio, nodo Strata en LAN). Sin paneles de
+// optimización local: ese motor usa su propia configuración
+// (g3-motor-hierarchy.md). La Suite nunca lo lanza ni lo mata: solo lo
+// verifica y lo registra (guardrail Strata).
+// ---------------------------------------------------------------------------
+
+const ENGINE_PRESETS = [
+  { id: "ollama", label: "Ollama", host: "127.0.0.1", port: 11434 },
+  { id: "lm_studio", label: "LM Studio", host: "127.0.0.1", port: 1234 },
+];
+
+function ExternalEngineCard({ preset }) {
+  const { t } = useTranslation();
+  const [host, setHost] = useLocalStorage("glyvex.launch.ext.host", "127.0.0.1");
+  const [port, setPort] = useLocalStorage("glyvex.launch.ext.port", 11434);
+  const [apiKey, setApiKey] = useLocalStorage("glyvex.launch.ext.key", "");
+  const [proc, setProc] = useState(null);
+  const [models, setModels] = useState([]);
+  const [chosenModel, setChosenModel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState(null);
+
+  // Auto-detección G3 0.18.0: la card «Conectar» prellenaba host/puerto detectados.
+  useEffect(() => {
+    if (preset) {
+      setHost(preset.host);
+      setPort(preset.port);
+    }
+  }, [preset, setHost, setPort]);
+
+  const connected = Boolean(proc && proc.state === "running");
+
+  const loadModels = useCallback(async (url, key) => {
+    // Proxy del backend: el navegador no puede llamar /v1/models a un host
+    // ajeno (CORS) — mismo patrón que Chat/Benchmark (E4).
+    try {
+      const qs = new URLSearchParams({ url });
+      if (key) qs.set("api_key", key);
+      const data = await fetch(`/api/chat/endpoint-models?${qs}`).then((r) => (r.ok ? r.json() : null));
+      setModels(data?.models ?? []);
+    } catch {
+      setModels([]);
+    }
+  }, []);
+
+  // Al montar, restaurar un servidor external ya adoptado: sobrevive al
+  // cambio de página porque el registro vive en el backend.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/launcher/status")
+      .then((r) => r.json())
+      .then((all) => {
+        if (cancelled || !Array.isArray(all)) return;
+        const ext = all.find((p) => p.backend === "external" && p.state !== "stopped");
+        if (ext) {
+          setProc(ext);
+          setHost(ext.host);
+          setPort(ext.port);
+          setChosenModel(ext.model_id || "");
+          loadModels(`http://${ext.host}:${ext.port}`, ext.launch_config?.api_key || "");
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [loadModels, setHost, setPort]);
+
+  const connectWith = useCallback(async (modelId) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      // Reconnectar (elegir otro modelo): primero se retira el registro anterior.
+      if (proc && proc.state !== "stopped") {
+        await fetch(`/api/launcher/stop/${proc.process_id}`, { method: "POST" });
+      }
+      const res = await fetch("/api/launcher/launch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model_id: modelId || "",
+          backend: "external",
+          host,
+          port: Number(port) || 0,
+          api_key: apiKey,
+        }),
+      });
+      const data = await res.json();
+      setProc(data);
+      if (data.state === "running") {
+        setChosenModel(data.model_id || "");
+        loadModels(`http://${host}:${port}`, apiKey);
+      }
+    } catch {
+      setActionError(t("launcher.extConnectFailed"));
+      setProc(null);
+    } finally {
+      setBusy(false);
+    }
+  }, [proc, host, port, apiKey, loadModels, t]);
+
+  const handleDisconnect = useCallback(async () => {
+    if (!proc) return;
+    try {
+      await fetch(`/api/launcher/stop/${proc.process_id}`, { method: "POST" });
+    } catch {
+      /* sin respuesta: el registro queda igual; el próximo refresh lo muestra */
+    }
+    setProc(null);
+    setModels([]);
+  }, [proc]);
+
+  return (
+    <Panel icon={Server} title={t("launcher.extPanelTitle")}>
+      <div className="space-y-3">
+        <p className="text-xs text-amber-400">{t("launcher.engineAlternativeWarning")}</p>
+
+        <div className="flex flex-wrap gap-1.5">
+          {ENGINE_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => { setHost(p.host); setPort(p.port); }}
+              className="px-2.5 py-1 rounded border border-glyvex-border-soft text-xs text-glyvex-bg-muted hover:text-glyvex-text hover:bg-glyvex-card"
+            >
+              {p.label} :{p.port}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="Host" hint={t("launcher.extHostLocalHint")}>
+            <input className={inputClasses} value={host} onChange={(e) => setHost(e.target.value)} />
+          </Field>
+          <Field label={t("launcher.extPort")}><input type="number" className={inputClasses} value={port} onChange={(e) => setPort(Number(e.target.value))} /></Field>
+          <Field label={t("launcher.apiKeyLabel")} hint={t("launcher.extApiKeyHint")}>
+            <input className={inputClasses} value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={t("launcher.apiKeyPlaceholder")} />
+          </Field>
+        </div>
+
+        <div className="flex items-center gap-3">
+          {connected ? (
+            <button type="button" onClick={handleDisconnect} className="flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium bg-red-600 text-white hover:bg-red-500">
+              <Square size={16} /> {t("launcher.extDisconnect")}
+            </button>
+          ) : (
+            <button type="button" onClick={() => connectWith(chosenModel)} disabled={busy} className="flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-50">
+              {busy ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />} {t("launcher.extConnect")}
+            </button>
+          )}
+          {connected && (
+            <span className="px-2 py-1 rounded border border-emerald-500/40 text-emerald-300 bg-emerald-500/10 text-xs font-medium">
+              {proc.model_id || proc.model_name} · {proc.host}:{proc.port}
+            </span>
+          )}
+        </div>
+
+        {actionError && <p className="text-sm text-red-400">{actionError}</p>}
+        {proc?.warning && <p className="text-sm text-amber-400">{proc.warning}</p>}
+        {proc && proc.state === "error" && proc.error_message && (
+          <p className="text-sm text-red-400">{proc.error_message}</p>
+        )}
+
+        {models.length > 0 && (
+          <Field label={t("launcher.extModels")}>
+            <select
+              className={inputClasses}
+              value={chosenModel}
+              onChange={(e) => { setChosenModel(e.target.value); connectWith(e.target.value); }}
+            >
+              {models.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </Field>
+        )}
+
+        <p className="text-xs text-glyvex-muted">{t("launcher.extVitalsNote")}</p>
+        <p className="text-xs text-glyvex-muted">{t("launcher.engineStrataNote")}</p>
+      </div>
+    </Panel>
+  );
+}
+
 export default function Launcher() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [modelList, setModelList] = useState([]);
   const [groupList, setGroupList] = useState([]);
   const [viewMode, setViewMode] = useState("group");
+  // G3 rodaja 1: selector de motor — el Runtime local es el default y el
+  // recomendado; "external" adopta servidores OpenAI-compatible ya corriendo
+  // (Ollama, LM Studio, Strata en LAN). Jerarquía: g3-motor-hierarchy.md.
+  const [engine, setEngine] = useLocalStorage("glyvex.launch.engine", "local");
+  // G3 rodaja (b): con el permiso Launcher OFF para servidores externos, el
+  // motor "external" no se muestra ni se puede elegir; una selección guardada
+  // de antes retrocede a la UI local (el backend ya rechaza el adoptado).
+  const netPerms = useNetworkModules();
+  const activeEngine = netPerms.launcher ? engine : "local";
+  // G3 0.18.0 auto-detección (g3-connected-engines.md §2): una pasada pasiva al
+  // montar el selector de motor. Nunca registra ni escribe config: solo renderiza
+  // la card que prellena ExternalEngineCard (o el aviso suave sin permiso del
+  // módulo). Descartada hasta «Volver a comprobar».
+  const [detectedEngines, setDetectedEngines] = useState([]);
+  const [detectDismissed, setDetectDismissed] = useState(false);
+  const [detectPreset, setDetectPreset] = useState(null);
+  const detectSeq = useRef(0);
+  const runDetection = useCallback(async () => {
+    const seq = ++detectSeq.current;
+    const data = await fetchDetectedEngines();
+    if (seq === detectSeq.current) setDetectedEngines(data);
+  }, []);
+  useEffect(() => {
+    runDetection();
+  }, [runDetection]);
+  const detectCards = useMemo(
+    () => resolveDetectionCards(detectedEngines, netPerms.launcher),
+    [detectedEngines, netPerms.launcher]
+  );
+  const handleDetectConnect = useCallback(
+    (card) => {
+      // Prellena la tarjeta External y abre su flujo actual: cero código nuevo
+      // de adopción (la adopción real sigue siendo el click del usuario).
+      setDetectPreset({ host: card.host, port: card.port });
+      setDetectDismissed(true);
+      setEngine("external");
+    },
+    [setEngine]
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
@@ -2677,8 +2902,104 @@ export default function Launcher() {
         </div>
       </div>
 
+      {/* G3 rodaja 1: selector de motor con la jerarquía visible (Runtime
+          primero y por defecto; los alternativos declaran su funcionalidad
+          mínima). Textos: g3-motor-hierarchy.md §2.3/§2.4. */}
+      <div className="flex items-center gap-1 bg-glyvex-card border border-glyvex-border-soft rounded-md p-1 w-fit">
+        <button
+          type="button"
+          onClick={() => setEngine("local")}
+          title={t("launcher.engineDefaultRecommended")}
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs ${activeEngine === "local" ? "bg-glyvex-accent text-white" : "text-glyvex-muted hover:text-glyvex-text"}`}
+        >
+          <Cpu size={13} /> {t("launcher.engineRuntimeOption")}
+          <span className="px-1.5 py-0.5 rounded border border-emerald-500/40 text-emerald-300 bg-emerald-500/10 text-[10px] font-medium">
+            {t("config.backendRecommendedBadge")}
+          </span>
+        </button>
+        {netPerms.launcher && (
+          <button
+            type="button"
+            onClick={() => setEngine("external")}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs ${activeEngine === "external" ? "bg-glyvex-accent text-white" : "text-glyvex-muted hover:text-glyvex-text"}`}
+          >
+            <Server size={13} /> {t("launcher.engineExternalOption")}
+          </button>
+        )}
+      </div>
+
+      {/* G3 0.18.0 auto-detección (g3-connected-engines.md §2): card discreta bajo
+          el selector SOLO si hay un motor respondiendo. Con permiso del módulo
+          launcher: card de adopción («Conectar» prellena ExternalEngineCard).
+          Sin permiso: aviso suave que dirige a Config → Red. Sin detección: cero UI. */}
+      {detectCards.length > 0 && !detectDismissed && (
+        <div className="space-y-2">
+          {detectCards.map((card) => (
+            <div
+              key={card.engine}
+              className="flex flex-wrap items-center gap-3 rounded-lg border border-glyvex-border-soft bg-glyvex-card px-4 py-3"
+            >
+              <Server size={15} className="text-glyvex-accent" />
+              <div className="flex-1 min-w-[240px]">
+                <p className="text-[11px] uppercase tracking-wide text-glyvex-muted">
+                  {t("launcher.detect.title")}
+                </p>
+                {card.kind === "connect" ? (
+                  <button
+                    type="button"
+                    onClick={() => handleDetectConnect(card)}
+                    className="mt-0.5 text-left text-sm text-glyvex-text hover:text-glyvex-accent"
+                  >
+                    {t("launcher.detect.connect", {
+                      engine: card.label,
+                      host: `${card.host}:${card.port}`,
+                    })}
+                  </button>
+                ) : (
+                  <p className="mt-0.5 text-sm text-glyvex-muted">
+                    {t("launcher.detect.needPermission", {
+                      engine: card.label,
+                      host: `${card.host}:${card.port}`,
+                      moduleLabel: t("config.network.module.launcher.label"),
+                    })}
+                  </p>
+                )}
+                {card.kind === "connect" && card.modelCount > 0 && (
+                  <p className="text-xs text-glyvex-muted mt-0.5">
+                    {t("launcher.detect.models", { count: card.modelCount })}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetectDismissed(true)}
+                className="text-xs text-glyvex-muted hover:text-glyvex-text"
+              >
+                {t("launcher.detect.dismiss")}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {detectDismissed && (
+        <button
+          type="button"
+          onClick={() => {
+            setDetectDismissed(false);
+            runDetection();
+          }}
+          className="text-[11px] text-glyvex-muted hover:text-glyvex-text underline underline-offset-2"
+        >
+          {t("launcher.detect.recheck")}
+        </button>
+      )}
+
       {error && <p className="text-sm text-red-400">{error}</p>}
 
+      {activeEngine === "external" ? (
+        <ExternalEngineCard preset={detectPreset} />
+      ) : (
+        <>
       {viewMode === "group" ? (
         groupList.length === 0 ? (
           <p className="text-sm text-glyvex-bg-muted">{t("modelTable.emptyInventory")}</p>
@@ -3477,6 +3798,8 @@ export default function Launcher() {
             )}
           </Panel>
         </div>
+      )}
+        </>
       )}
     </div>
   );

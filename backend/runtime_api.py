@@ -15,6 +15,11 @@ POST /api/runtime/download — descarga con progreso por SSE (mismo patrón que
                               guardada en config.runtime.accel.
 POST /api/runtime/reset    — borra el runtime gestionado (reinstalar =
                              reset + download).
+POST /api/runtime/pin      — (RT-13) rollback de runtime: {"pin": "bXXXX"} usa
+                             una build YA instalada en lugar del pin oficial;
+                             {"pin": null} vuelve al oficial. No descarga nada:
+                             pin inexistente o sin build = 422. Status nuevo en
+                             la respuesta.
 """
 
 from __future__ import annotations
@@ -26,9 +31,10 @@ import platform
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
 import runtime
-from config import get_runtime_accel_choice
+from config import config as app_config, get_runtime_accel_choice
 
 logger = logging.getLogger("glyvex.runtime_api")
 
@@ -126,3 +132,22 @@ async def reset() -> dict:
         "reset": was_reset,
         "status": {**runtime.runtime_status(), "platform": platform.system()},
     }
+
+
+class PinRequest(BaseModel):
+    pin: str | None = None
+
+
+@router.post("/pin")
+async def set_pin(body: PinRequest) -> dict:
+    # (RT-13) Rollback a una build ya instalada ({"pin": "bXXXX"}) o vuelta al
+    # pin oficial ({"pin": null}). El guard de validez (formato + build en
+    # disco) vive en runtime.set_runtime_pin: acá solo el 422 y el save.
+    if runtime.runtime_status()["state"] == "downloading":
+        raise HTTPException(status_code=409, detail="Ya hay una descarga de runtime en curso")
+    try:
+        status = runtime.set_runtime_pin(body.pin)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await app_config.save()
+    return {"status": {**status, "platform": platform.system()}}

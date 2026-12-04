@@ -17,6 +17,7 @@ import { useChatStream } from "../hooks/useChatStream.js";
 import { useConversations } from "../hooks/useConversations.js";
 import { toPayloadMessages } from "../lib/payload.js";
 import { exportAsJson, exportAsMarkdown } from "../lib/export.js";
+import { useNetworkModules, visibleEndpoints } from "../lib/networkModules.js";
 import {
   ROOT_ID, appendChain, emptyTree, patchNode, siblingInfo, switchBranch, toTree, visiblePath,
 } from "../lib/conversationTree.js";
@@ -70,6 +71,9 @@ export default function Chat() {
   // -- configuración del endpoint -------------------------------------------
 
   const [endpoints, setEndpoints] = useState([]);
+  // G3 rodaja (b): con el permiso Chat OFF, los servidores adoptados (external)
+  // no se listan; el backend ya los rechaza con el texto del módulo.
+  const netPerms = useNetworkModules();
   const [endpointUrl, setEndpointUrl] = useLocalStorage(
     "glyvex_chat_endpoint",
     "http://127.0.0.1:8080"
@@ -87,6 +91,10 @@ export default function Chat() {
   function handleEndpointChange(url) {
     setEndpointUrl(url);
     rememberEndpoint(url);
+    // G3 rodaja 1: un endpoint lanzado con key (external o --api-key) la trae
+    // en /api/chat/endpoints; prellenarla evita el 401 silencioso al chatear.
+    const known = endpoints.find((e) => e.url === url);
+    if (known?.api_key) setApiKey(known.api_key);
   }
   const [models, setModels] = useState([]);
   const [selectedModel, setSelectedModel] = useState("");
@@ -297,6 +305,13 @@ export default function Chat() {
   const activeEndpointStatus = useMemo(
     () => endpoints.find((e) => e.url === endpointUrl)?.status ?? null,
     [endpoints, endpointUrl]
+  );
+
+  // La lista que ve la sidebar respeta el permiso del módulo (rodaja b); las
+  // búsquedas internas (api_key, status) siguen usando la lista completa.
+  const listedEndpoints = useMemo(
+    () => visibleEndpoints(endpoints, netPerms.chat),
+    [endpoints, netPerms.chat]
   );
 
   // -- modelos del endpoint activo -------------------------------------------
@@ -987,7 +1002,7 @@ export default function Chat() {
     <div className="flex gap-6 h-[calc(100vh-8rem)]">
       {!compact && (
         <ChatSidebar
-          endpoints={endpoints}
+          endpoints={listedEndpoints}
           endpointUrl={endpointUrl}
           onEndpointChange={handleEndpointChange}
           endpointStatus={activeEndpointStatus}

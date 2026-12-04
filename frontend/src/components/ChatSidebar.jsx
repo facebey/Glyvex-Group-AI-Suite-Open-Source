@@ -96,6 +96,9 @@ export default function ChatSidebar({
               {endpoints.map((e) => (
                 <option key={e.url} value={e.url}>
                   {e.name}
+                  {/* G3 guard de red: con el toggle de Config ON y un host que no
+                      es local, el backend marca public=true — nunca pasa silencio. */}
+                  {e.public ? ` · ${t("chatSidebar.endpointPublicTag")}` : ""}
                 </option>
               ))}
               {recentEndpoints

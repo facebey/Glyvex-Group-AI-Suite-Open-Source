@@ -1,5 +1,7 @@
 # Verified models
 
+> **Language:** [Español](models-verified.es.md)
+
 Models that have been **tested on real hardware** with the Suite (stability
 runs, memory breakdown and M4 benchmarks) and for which a recommended launch
 configuration exists. This document is the registry: each entry states exactly
@@ -27,14 +29,14 @@ before being listed as current.
 
 | Model | Quantization (tested) | Hardware | Runtime | Notes |
 |---|---|---|---|---|
-| Gemma 4 26B A4B (MoE) | Unsloth Dynamic `UD-Q4_K_XL` + attached MTP assistant + `mmproj-F16` vision | NVIDIA RTX 3090 24 GB | llama.cpp b11827 | Chat, vision and tools at 131,072 ctx; FlashAttention on; draft MTP (`--spec-type draft-mtp`); full layer offload |
-| Qwen3-Coder-30B-A3B (MoE) | Unsloth Dynamic `UD-Q4_K_XL` | NVIDIA RTX 3090 24 GB | llama.cpp b11827 | Coding-focused model; benchmarked against a dense 27B model with the Suite's M4 protocol; KV cache `q8_0` |
-| Qwen3-1.7B | Unsloth Dynamic `UD-Q4_K_XL` | RTX 3090 24 GB and pure CPU | llama.cpp b11827 | Light utility model: fast chat on CPU and smoke tests of the full pipeline |
+| Gemma 4 26B A4B (MoE) | Unsloth Dynamic `UD-Q4_K_XL` + attached MTP assistant + `mmproj-F16` vision | NVIDIA RTX 3090 24 GB | llama.cpp b12359 | Chat, vision and tools at 131,072 ctx; FlashAttention on; draft MTP (`--spec-type draft-mtp`); full layer offload |
+| Qwen3-Coder-30B-A3B (MoE) | Unsloth Dynamic `UD-Q4_K_XL` | NVIDIA RTX 3090 24 GB | llama.cpp b12359 | Coding-focused model; benchmarked against a dense 27B model with the Suite's M4 protocol; KV cache `q8_0` |
+| Qwen3-1.7B | Unsloth Dynamic `UD-Q4_K_XL` | RTX 3090 24 GB and pure CPU | llama.cpp b12359 | Light utility model: fast chat on CPU and smoke tests of the full pipeline |
 
-### Status: revalidation on b12359 (2026-11-13, in progress)
+### Status: revalidation on b12359 (completed 2026-11-27)
 
-The runtime pin moved from b11827 to **b12359**. Partial revalidation was already
-run on the dev machine (RTX 3090); evidence in
+The runtime pin moved from b11827 to **b12359**. Partial revalidation ran on
+2026-11-13 (RTX 3090); evidence in
 `Files/Docs/design/runtime-bump-b11827-v1.0.0-analisis.md` §10:
 
 - **Launcher gate, no regressions**: the probe + flag-filter gate emits the same
@@ -48,9 +50,31 @@ run on the dev machine (RTX 3090); evidence in
 - **mtmd sidecars** (Gemma 4 26B-A4B mmproj and Qwen3.8-27B mmproj): load fine on
   b12359 — the stricter 1.0.0 vision loading does not break them.
 
-Entries **still pending** their full stability/benchmark cycle on b12359: Gemma 4
-26B A4B (full MTP + vision session) and Qwen3-1.7B. Their Verified/Optimized
-status currently stands against b11827 until that cycle runs.
+On 2026-11-27 the **full stability/benchmark cycle** completed for the two
+remaining entries on the RTX 3090 (Testing instance, pinned b12359 CUDA build;
+raw evidence in `Files/Docs/design/mv1-revalidation-b12359/EVIDENCIA-MV1-B12359.md`):
+
+- **Gemma 4 26B A4B `UD-Q4_K_XL` + attached MTP + `mmproj-F16`**: launched
+  through the app at ctx 131,072 (31/31 layers on GPU, KV `q8_0` 1,360 MiB,
+  21.1 GB VRAM, load 22.7 s). Multi-turn coherence, a full tools round-trip,
+  a vision session on a real screenshot, and a synthetic long-document NIAH
+  probe at **94,807 prompt tokens** (two needles at 12% and 50% — both
+  recovered) all passed over continuous uptime > 25 min with zero errors. MTP
+  with the official attached assistant works unchanged: per-task acceptance up
+  to 0.89 / mean draft length 3.66; decode 43–57 t/s on long generations
+  (108 t/s aggregate on short ones), matching the b11827 baseline.
+- **Qwen3-1.7B `UD-Q4_K_XL` on pure CPU**: launched CPU-only through the app
+  (load 5 s), coherent chat and a tools smoke passed; measured CPU decode
+  12.1 t/s (16 threads). GPU untouched.
+- **KV cache A/B `f8_e4m3` vs `q8_0`** (§7 open item, isolated harness on
+  Gemma 26B, identical workload, no spec): `f8_e4m3` measured **strictly
+  better on every axis** — KV 1,280 vs 1,360 MiB at 131k (−5.9%), load −12%,
+  pp 3483 vs 3386 t/s (+2.9%), decode 70.7 vs 67.2 t/s (+5.3%) — with the
+  NIAH probe answering identically. b12359 added `f8_e4m3-f8_e4m3` to the FA
+  quant list, so FlashAttention accepts it. Caveats: single-run synthetic
+  probe; not adopted as a default. To expose it in the app the backend enum
+  (`CacheType`) and `FA_KV_WHITELIST` in `launcher.py` would first need to
+  accept `f8_e4m3` (today they do not).
 
 ### Gemma 4 26B A4B — `UD-Q4_K_XL` (verified, optimized)
 
@@ -69,6 +93,11 @@ status currently stands against b11827 until that cycle runs.
   own GGUF metadata (SWA-aware since schema v7).
 - **Evidence**: benchmark runs recorded in-app (M4 → Reports) and memory
   breakdowns from those runs on the hardware stated above.
+- **Re-verified against**: llama.cpp b12359 · 2026-11-27 — 31/31 layers on GPU,
+  21.1 GB VRAM with MTP draft + mmproj + KV `q8_0` at 131,072 ctx (load 22.7 s);
+  chat/tools/vision and a 94.8k-token NIAH probe passed; MTP acceptance up to
+  0.89 / mean 3.66; decode 43–57 t/s on long generations. See the status
+  section above and `Files/Docs/design/mv1-revalidation-b12359/` for raw data.
 
 ### Qwen3-Coder-30B-A3B — `UD-Q4_K_XL` (verified, optimized)
 
@@ -82,6 +111,9 @@ status currently stands against b11827 until that cycle runs.
   after a head-to-head benchmark against a dense 27B model scored task by task.
 - **Evidence**: M4 benchmark runs recorded in-app (Reports) comparing quality
   per coding task and tokens/s on both candidates.
+- **Re-verified against**: llama.cpp b12359 · 2026-11-13 — full-GPU A/B with
+  matched methodology, equal or slightly better (pp 3435 t/s, decode
+  154.3 t/s at ctx 65536). See `runtime-bump-b11827-v1.0.0-analisis.md` §10.4.
 
 ### Qwen3-1.7B — `UD-Q4_K_XL` (verified)
 
@@ -90,6 +122,9 @@ status currently stands against b11827 until that cycle runs.
   needed) and on GPU for fast responses. Used for smoke tests of the full
   pipeline (chat, streaming metrics, tools) and as a low-latency utility model.
 - **Evidence**: stability runs on both CPU and GPU configurations.
+- **Re-verified against**: llama.cpp b12359 · 2026-11-27 — CPU-only launch
+  through the app (load 5 s, no GPU use); coherent chat and tools smoke passed;
+  measured CPU decode 12.1 t/s (16 threads).
 
 ### Previously verified (not currently installed)
 

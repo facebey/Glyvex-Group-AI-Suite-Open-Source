@@ -42,6 +42,17 @@ restart limpios (SIGTERM→SIGKILL).
   app funcione contra builds distintas sin romperse. Ver
   [launcher-params.md](launcher-params.md) para la referencia completa de
   parámetros.
+- **Backend externo (G3):** además de lanzar procesos, el Launcher
+  **adopta** servidores OpenAI-compatible ya levantados (un nodo Strata en la
+  LAN, Ollama, LM Studio, vLLM) por URL + API key con selector de modelo; la
+  Suite nunca los lanza ni los mata. El selector de motor muestra qué backend
+  es realmente cada endpoint y la justificación de la jerarquía (el runtime
+  embebido va primero).
+- **Guard de red local (`netguard.py`):** con el toggle de Config en ON (el
+  default) la Suite solo conecta hosts de tu propia red local, y un endpoint
+  con hostname público se marca como "fuera de tu red" en la UI. Config lleva
+  el switch maestro más switches por módulo para Chat, Benchmark y Launcher;
+  con un módulo en OFF, sus campos de motor/endpoint externos se ocultan.
 
 ## M3 — Chat
 
@@ -62,6 +73,9 @@ JSON/Markdown.
 - **Voz a texto:** micrófono en el composer (Web Speech API en el browser,
   fallback a **faster-whisper** en el backend, idioma configurable, default
   es-AR). Ver [speech-to-text.md](speech-to-text.md).
+- **Endpoints:** el Chat habla con cualquier endpoint registrado — uno
+  lanzado por el Launcher o un servidor externo adoptado (con su `api_key`
+  propagada). Todos pasan por el guard de red (ver M2).
 
 ## M4 — Benchmark
 
@@ -70,7 +84,10 @@ lógica, español, infraestructura de redes) — extensible con **sets propios**
 (CRUD) — corridos como `asyncio.Task` cancelable, con progreso por WebSocket,
 scoring por prompt (keywords automáticas, **judge LLM** opcional, score
 manual), reporte HTML autónomo, historial de runs en SQLite, comparación de
-runs y vista `/reports` con gráficos Recharts.
+runs y vista `/reports` con gráficos Recharts. El endpoint bencheado (y el del
+judge LLM opcional) pasa por el guard de red (ver M2): un endpoint fuera de tu
+red se rechaza honestamente (422) en vez de bencharlo como si midiera tu
+hardware.
 
 ## M5 — Monitor
 

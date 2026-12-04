@@ -4,6 +4,8 @@ import { AlertTriangle, ChevronDown, ChevronRight, Play, Square, Download, Check
 import { useLocalStorage } from "../hooks/useLocalStorage.js";
 import { useTranslation } from "react-i18next";
 import { groupAllOn, toggleGroup, turnGroupOn, turnGroupOff } from "../lib/benchmarkSelection.js";
+import { knownEndpointApiKey } from "../lib/endpointAuth.js";
+import { useNetworkModules, visibleEndpoints } from "../lib/networkModules.js";
 import JudgePanel from "../components/JudgePanel.jsx";
 import {
   BarChart, Bar, ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -192,6 +194,13 @@ function ResultRow({ result, expanded, onToggle }) {
 export default function Benchmark() {
   const { t } = useTranslation();
   const [endpoints, setEndpoints] = useState([]);
+  // G3 rodaja (b): con el permiso Benchmark OFF no se listan servidores adoptados
+  // (external); /benchmark/run y /judge ya los rechazan con el texto del módulo.
+  const netPerms = useNetworkModules();
+  const listedEndpoints = useMemo(
+    () => visibleEndpoints(endpoints, netPerms.benchmark),
+    [endpoints, netPerms.benchmark]
+  );
   const [endpointUrl, setEndpointUrl] = useState("http://127.0.0.1:8080");
   const [customEndpoint, setCustomEndpoint] = useState(false);
   const [apiKey, setApiKey] = useState("");
@@ -273,6 +282,15 @@ export default function Benchmark() {
     fetch("/api/chat/endpoints").then((r) => r.json()).then(setEndpoints).catch(() => {});
     loadSets();
   }, [loadSets]);
+
+  // G3: un endpoint external (o lanzado con --api-key) trae su key desde
+  // /api/chat/endpoints: prellenarla evita el 401 silencioso en toda la corrida.
+  // Mismo criterio que Chat.handleEndpointChange; una key tecleada a mano manda.
+  useEffect(() => {
+    if (apiKey) return;
+    const key = knownEndpointApiKey(endpoints, endpointUrl);
+    if (key) setApiKey(key);
+  }, [endpoints, endpointUrl, apiKey]);
 
   // K2.a: picker de modelos del endpoint elegido, mismo patrón que Chat (E4):
   // el navegador no puede llamar /v1/models a un endpoint ajeno (CORS), así que
@@ -506,19 +524,29 @@ export default function Benchmark() {
                 setEndpointUrl(v);
               }}
             >
-              {endpoints.map((e) => <option key={e.url} value={e.url}>{e.name}</option>)}
-              {!customEndpoint && !endpoints.some((e) => e.url === endpointUrl) && <option value={endpointUrl}>{endpointUrl}</option>}
+              {listedEndpoints.map((e) => <option key={e.url} value={e.url}>{e.name}{e.public ? ` · ${t("benchmark.endpointPublicTag")}` : ""}</option>)}
+              {!customEndpoint && !listedEndpoints.some((e) => e.url === endpointUrl) && <option value={endpointUrl}>{endpointUrl}</option>}
               <option value={CUSTOM_ENDPOINT}>{t("benchmark.customEndpointOption")}</option>
             </select>
-            {customEndpoint && (
+            {/* G3 rodaja 1: honestidad multi-motor (g3-motor-hierarchy.md §2.5) —
+                el backend ahora informa el motor de origen de cada endpoint. */}
+            {(() => {
+              const sel = endpoints.find((e) => e.url === endpointUrl);
+              return sel && sel.backend && sel.backend !== "llama_server" ? (
+                <p className="mt-1 text-xs text-amber-400">{t("benchmark.engineBaselineNote")}</p>
+              ) : null;
+            })()}
+            {(customEndpoint || knownEndpointApiKey(endpoints, endpointUrl)) && (
               <div className="mt-2 space-y-2">
-                <input
-                  className={inputClasses}
-                  value={endpointUrl}
-                  onChange={(e) => setEndpointUrl(e.target.value)}
-                  placeholder="http://127.0.0.1:8080"
-                  spellCheck={false}
-                />
+                {customEndpoint && (
+                  <input
+                    className={inputClasses}
+                    value={endpointUrl}
+                    onChange={(e) => setEndpointUrl(e.target.value)}
+                    placeholder="http://127.0.0.1:8080"
+                    spellCheck={false}
+                  />
+                )}
                 <input
                   className={inputClasses}
                   type="password"

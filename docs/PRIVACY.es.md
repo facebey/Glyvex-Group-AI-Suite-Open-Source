@@ -28,16 +28,23 @@ eufemismos, qué sale de tu máquina y qué no.
 
 ## Lo que SÍ sale a red (y por qué)
 
-La única salida a red es cuando **el modelo invoca una herramienta** del chat,
-y solo con los proveedores que tenés activos:
+La única salida a red es cuando **vos** lo decidís:
 
-- **Búsqueda web** — por defecto DuckDuckGo (sin API key, sin Docker).
-  Opcionales: SearXNG (local), Brave y Tavily (requieren API key).
-- **Fetch de URLs** — descarga el contenido de la URL que el modelo pida.
-  Bloquea hosts privados por defecto (`tools.allow_private_hosts`).
+- **El modelo invoca una herramienta** del chat, y solo con los proveedores
+  que tenés activos:
+  - **Búsqueda web** — por defecto DuckDuckGo (sin API key, sin Docker).
+    Opcionales: SearXNG (local), Brave y Tavily (requieren API key).
+  - **Fetch de URLs** — descarga el contenido de la URL que el modelo pida.
+    Bloquea hosts privados por defecto (`tools.allow_private_hosts`).
+- **Un motor externo que adoptaste**, en cuyo caso tus prompts van a la
+  máquina donde corre ese servidor. El **guard de red local** está ON por
+  default: la Suite solo conecta servidores de tu propia red, y un endpoint
+  con host público se rechaza honestamente hasta que apagues el guard
+  explícitamente (Config, maestro + switches por módulo). Con el guard ON,
+  este tráfico nunca sale de tu red.
 
-Si no usás esas herramientas, no hay salida a red. Ver
-[`searxng/README.md`](searxng/README.md).
+Si no usás esas herramientas y no habilitás servidores fuera de tu red, no
+hay salida a red. Ver [`searxng/README.md`](searxng/README.md).
 
 ### Aclaración sobre `/metrics`
 
@@ -75,6 +82,9 @@ igual con el modo experto (`binary_path`) u Ollama/LM Studio.
   Exponerla a la red es opt-in (`GLYVEX_HOST=0.0.0.0`) y en ese caso **requiere
   autenticación** que vos tengas que implementar; no viene incluida.
 - **CORS restringido** a los orígenes que listes en `GLYVEX_CORS_ORIGINS`.
+- **Guard de red local ON por defecto (G3)** — con el toggle de Config en ON,
+  la Suite solo conecta servidores de tu propia red desde Chat, Benchmark y
+  Launcher; los hosts públicos se marcan como "fuera de tu red" y se rechazan.
 - **API keys locales** — `BRAVE_API_KEY`/`TAVILY_API_KEY` se leen de las
   variables de entorno o de `data/config.json`, que no se commitea.
 - **`data/config.json` no versionado** — la plantilla pública es
@@ -84,5 +94,7 @@ igual con el modo experto (`binary_path`) u Ollama/LM Studio.
 
 - Corré la app sin internet: todo funciona menos la búsqueda/fetch de las
   herramientas del modelo.
-- Revisá `backend/tools.py` (las únicas llamadas HTTP salientes) y
-  `backend/main.py` (no hay pollers de envío a servidores externos).
+- Revisá `backend/tools.py` (las llamadas HTTP de las tools),
+  `backend/netguard.py` (el guard de red local: con los defaults ninguna
+  conexión sale de tu red) y `backend/main.py` (no hay pollers de envío a
+  servidores externos).

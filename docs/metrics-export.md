@@ -1,5 +1,7 @@
 # Exporting metrics to InfluxDB (external monitoring)
 
+> **Language:** [Español](metrics-export.es.md)
+
 The suite can send everything the Monitor measures to an external InfluxDB so
 you can view it in Grafana or any other tool. This option is **off by
 default**: nothing leaves the machine unless you enable it and set a destination.

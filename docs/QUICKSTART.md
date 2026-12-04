@@ -96,6 +96,42 @@ steps and live checkmarks:
 4. **Chat** — in `/` the launched model's endpoint appears in the selector;
    type and the response arrives in streaming.
 
+## 4. Headless CLI (optional)
+
+A terminal client of the same local API — useful over SSH to a machine running
+the Suite and for scripting. It requires the Suite already running and adds
+nothing to install: run it from the repo root with the same Python used for
+the backend.
+
+```bash
+python -m backend.cli doctor          # backend reachable? which runtime? which hardware?
+python -m backend.cli models scan --dir D:\Models
+python -m backend.cli models list
+python -m backend.cli launch <model_id> --ctx 8192 --dry-run   # preview the command, do not launch
+python -m backend.cli launch <model_id> --extra-args "--ctx-size 8192" --dry-run   # experimental channel
+python -m backend.cli status
+python -m backend.cli logs <process_id> --follow
+python -m backend.cli stop --all
+python -m backend.cli bench run --prompt "Decime hola" --endpoint http://127.0.0.1:8080
+```
+
+Every command accepts `--json` (raw output for scripts) and `--base-url` to
+point at a different instance. Default resolution order: `--base-url` >
+env `GLYVEX_CLI_BASE_URL` > env `GLYVEX_HOST`/`GLYVEX_PORT` >
+`http://127.0.0.1:7981`. Exit codes for scripting: `0` OK, `2` request
+failed (the API's `detail` is printed), `3` backend not reachable (verify
+with `doctor`).
+
+`--extra-args "..."` on `launch` is the experimental channel (EXP-1): `--...`
+long-flags the Suite doesn't model as fields yet, emitted at the end of the
+command (they override their builder equivalent) and filtered by the build's
+capabilities — an unknown flag is dropped and reported, never a broken launch.
+Details in [`docs/LAUNCH-FLAGS.md`](LAUNCH-FLAGS.md).
+
+Stage 1 covers diagnose, models, launch/status/stop/logs, endpoints and
+benchmarks. Chat and config editing stay in the GUI by design; a TUI with
+live vitals is a later stage.
+
 ## Next
 
 - [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) — how backend and frontend

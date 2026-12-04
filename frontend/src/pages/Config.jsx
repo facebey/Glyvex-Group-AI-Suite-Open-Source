@@ -77,6 +77,15 @@ const EMPTY_CONFIG = {
   },
   agent_bridge: { enabled: false },
   mcp_server: { enabled: true },
+  // G3 guard de red (netguard.py): default OFF — la Suite solo conecta servidores
+  // de tu red. El maestro abre la puerta y cada sub-toggle habilita SOLO ese
+  // módulo (decisión de consolidación de motores 2026-12-02), ver Config → Red.
+  network: {
+    allow_external_endpoints: false,
+    allow_external_chat: false,
+    allow_external_benchmark: false,
+    allow_external_launcher: false,
+  },
 };
 
 /** Avisa a las páginas abiertas (Monitor, Chat, Launcher) que la config cambió. */
@@ -365,6 +374,13 @@ export default function Config() {
       )}
 
       <Section title={t("config.backends.section")}>
+        {/* G3 rodaja 1: jerarquía explícita de motores (g3-motor-hierarchy.md §2.2) */}
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium text-glyvex-text">{t("config.backends.recommendedEngine")}</span>
+          <span className="px-2 py-0.5 rounded border border-emerald-500/40 text-emerald-300 bg-emerald-500/10 text-[11px] font-medium">
+            {t("config.backendRecommendedBadge")}
+          </span>
+        </div>
         <Field label={t("config.backends.binaryPath", { name: "llama-server" })}>
           <div className="flex gap-2">
             <input
@@ -379,7 +395,7 @@ export default function Config() {
             }} />
           </div>
         </Field>
-        <Field label={t("config.backends.binaryPath", { name: "Ollama" })}>
+        <Field label={t("config.backends.binaryPath", { name: "Ollama" })} hint={t("config.backendDeprecatedNote")}>
           <div className="flex gap-2">
             <input
               className={inputClasses}
@@ -393,7 +409,7 @@ export default function Config() {
             }} />
           </div>
         </Field>
-        <Field label={t("config.backends.binaryPath", { name: "LM Studio" })}>
+        <Field label={t("config.backends.binaryPath", { name: "LM Studio" })} hint={t("config.backendDeprecatedNote")}>
           <div className="flex gap-2">
             <input
               className={inputClasses}
@@ -407,6 +423,7 @@ export default function Config() {
             }} />
           </div>
         </Field>
+        <p className="text-xs text-glyvex-muted/70">{t("config.backendStrataNote")}</p>
       </Section>
 
       <RuntimeSettings expertBinary={config.backends.llama_server.binary_path} />
@@ -678,6 +695,53 @@ export default function Config() {
             </p>
           </Field>
         </div>
+      </Section>
+
+      <Section title={t("config.network.section")}>
+        <label className="flex items-start gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={Boolean(config.network?.allow_external_endpoints)}
+            onChange={(e) =>
+              setConfig((prev) => ({
+                ...prev,
+                network: { ...prev.network, allow_external_endpoints: e.target.checked },
+              }))
+            }
+          />
+          <span>
+            <span className="text-sm font-medium text-glyvex-text">{t("config.network.allowExternal")}</span>
+            <p className="text-xs text-glyvex-muted">{t("config.network.allowExternalHint")}</p>
+          </span>
+        </label>
+        {Boolean(config.network?.allow_external_endpoints) && (
+          <div className="ml-6 mt-2 space-y-2 border-l border-glyvex-border-soft pl-4">
+            <p className="text-xs text-glyvex-muted">{t("config.network.modulesIntro")}</p>
+            {["chat", "benchmark", "launcher"].map((mod) => (
+              <label key={mod} className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={Boolean(config.network?.[`allow_external_${mod}`])}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      network: { ...prev.network, [`allow_external_${mod}`]: e.target.checked },
+                    }))
+                  }
+                />
+                <span>
+                  <span className="text-sm font-medium text-glyvex-text">
+                    {t(`config.network.module.${mod}.label`)}
+                  </span>
+                  <p className="text-xs text-glyvex-muted">{t(`config.network.module.${mod}.hint`)}</p>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+        <p className="text-xs text-glyvex-muted/70">{t("config.network.localNote")}</p>
       </Section>
 
       <MetricsDisplaySettings
