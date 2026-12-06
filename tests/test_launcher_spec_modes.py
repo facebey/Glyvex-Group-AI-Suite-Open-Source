@@ -68,6 +68,44 @@ def test_draft_floors_apply_to_all_draft_modes():
 
 
 # --------------------------------------------------------------------------
+# Default n_draft por modo (fix tanda Qwen4: el antiguo default único 5
+# dejaba draft-mtp en la zona de pérdida, ~-25 t/s medidos en RTX 3090)
+# --------------------------------------------------------------------------
+
+def test_draft_mtp_default_n_max_is_one():
+    """draft-mtp sin n_draft explícito: se resuelve a 1 — la cabeza MTP
+    embebida es una capa nextn y los borradores largos casi no se aceptan."""
+    cfg = launcher_module.LaunchConfig(model_id="m", spec_type="draft-mtp", mtp_embedded=True)
+    assert cfg.n_draft is None
+    cmd = _build(cfg)
+    assert cmd[cmd.index("--spec-draft-n-max") + 1] == "1"
+
+
+def test_other_draft_modes_keep_default_five():
+    """eagle3/dflash/simple sí justifican borradores más largos."""
+    cfg = launcher_module.LaunchConfig(
+        model_id="m", spec_type="draft-eagle3", draft_model="/models/draft.gguf"
+    )
+    cmd = _build(cfg)
+    assert cmd[cmd.index("--spec-draft-n-max") + 1] == "5"
+
+
+def test_explicit_n_draft_wins_over_mode_default():
+    cfg = launcher_module.LaunchConfig(
+        model_id="m", spec_type="draft-mtp", mtp_embedded=True, n_draft=2
+    )
+    cmd = _build(cfg)
+    assert cmd[cmd.index("--spec-draft-n-max") + 1] == "2"
+
+
+def test_n_draft_below_one_rejected():
+    with pytest.raises(ValidationError, match="n_draft"):
+        launcher_module.LaunchConfig(
+            model_id="m", spec_type="draft-mtp", mtp_embedded=True, n_draft=0
+        )
+
+
+# --------------------------------------------------------------------------
 # Validaciones cross-field
 # --------------------------------------------------------------------------
 

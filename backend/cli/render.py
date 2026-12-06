@@ -35,7 +35,9 @@ def doctor_text(base_url: str, health: dict, backend_info: Any, hardware: Any) -
         cpu = hardware.get("cpu") or {}
         gpus = hardware.get("gpus") or []
         ram = hardware.get("ram") or {}
-        cpu_name = cpu.get("model") or ("CPU " + cpu["vendor"].title() if cpu.get("vendor") else "CPU ?")
+        # str(): un vendor no-string de una sonda degradada no debe reventar doctor.
+        vendor = str(cpu.get("vendor") or "").title()
+        cpu_name = cpu.get("model") or ("CPU " + vendor if vendor else "CPU ?")
         print(f"hardware: {cpu_name}"
               + (f" ({cpu.get('physical_cores')}c/{cpu.get('logical_cores', '?')}t)"
                  if cpu.get("logical_cores") else ""))

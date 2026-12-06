@@ -90,7 +90,8 @@ echo == Glyvex-AI-Suite: build + arranque ^(entorno: %ENV_NAME%^) ==
 
 if not exist "%DIST_DIR%\" (
     echo -- No existe frontend\dist, generando build de produccion --
-    cd /d "%FRONTEND_DIR%" && call npm install && call npm run build
+    rem SEC2-26: npm ci instala exactamente package-lock.json (sin sorpresas de resolver).
+    cd /d "%FRONTEND_DIR%" && call npm ci && call npm run build
     if errorlevel 1 (
         echo Error durante el build del frontend.
         exit /b 1

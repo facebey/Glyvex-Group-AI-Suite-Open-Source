@@ -47,10 +47,14 @@ def _sse(payload: dict) -> str:
 
 @router.get("/status")
 async def status() -> dict:
-    family = runtime.detect_gpu_family()
+    # runtime_status() camina el árbol del runtime (rglob+stat) y detect_gpu()
+    # puede spawear nvidia-smi: todo eso va a un worker (asyncio.to_thread)
+    # para no bloquear el event loop de la API (patrón de metrics.py).
+    status = await asyncio.to_thread(runtime.runtime_status)
+    family = await asyncio.to_thread(runtime.detect_gpu_family)
     return {
-        **runtime.runtime_status(),
-        "gpu": runtime.detect_gpu(),
+        **status,
+        "gpu": await asyncio.to_thread(runtime.detect_gpu),
         "gpu_family": family,
         # (RT-10 B2) rutas seleccionables para esta familia/plataforma + selección
         # guardada: la UI pinta el selector solo si hay más de una opción.
@@ -75,7 +79,7 @@ async def download(
             status_code=400,
             detail="El runtime gestionado soporta Windows x64 y Linux x64 (v1)",
         )
-    if runtime.runtime_status()["state"] == "downloading":
+    if (await asyncio.to_thread(runtime.runtime_status))["state"] == "downloading":
         raise HTTPException(status_code=409, detail="Ya hay una descarga de runtime en curso")
     if not runtime.can_download():
         raise HTTPException(
@@ -103,12 +107,19 @@ async def download(
     task = asyncio.create_task(runner())
 
     async def event_stream():
-        while True:
-            event = await queue.get()
-            yield _sse(event)
-            if event["type"] in ("done", "error"):
-                break
-        await task
+        try:
+            while True:
+                event = await queue.get()
+                yield _sse(event)
+                if event["type"] in ("done", "error"):
+                    break
+            await task
+        finally:
+            # SEC2-09: si el cliente corta la conexión, el generador muere acá y
+            # nadie espera el task: sin este cancel queda una tarea zombie que
+            # sigue descargando en background sin nadie que la observe.
+            if not task.done():
+                task.cancel()
 
     return StreamingResponse(
         event_stream(),
@@ -123,14 +134,18 @@ async def download(
 
 @router.post("/reset")
 async def reset() -> dict:
-    was_reset = runtime.reset_runtime()
+    # reset_runtime borra el árbol del runtime (rmtree de ~700 MB): worker.
+    was_reset = await asyncio.to_thread(runtime.reset_runtime)
     logger.info("runtime reseteado: %s", was_reset)
     # El frontend setea este status directo en el estado de runtime; sin
     # `platform` la UI cree que no está en Windows y muestra el aviso
     # "Windows-only" en vez de la pantalla de descarga.
     return {
         "reset": was_reset,
-        "status": {**runtime.runtime_status(), "platform": platform.system()},
+        "status": {
+            **(await asyncio.to_thread(runtime.runtime_status)),
+            "platform": platform.system(),
+        },
     }
 
 
@@ -143,10 +158,12 @@ async def set_pin(body: PinRequest) -> dict:
     # (RT-13) Rollback a una build ya instalada ({"pin": "bXXXX"}) o vuelta al
     # pin oficial ({"pin": null}). El guard de validez (formato + build en
     # disco) vive en runtime.set_runtime_pin: acá solo el 422 y el save.
-    if runtime.runtime_status()["state"] == "downloading":
+    if (await asyncio.to_thread(runtime.runtime_status))["state"] == "downloading":
         raise HTTPException(status_code=409, detail="Ya hay una descarga de runtime en curso")
     try:
-        status = runtime.set_runtime_pin(body.pin)
+        # set_runtime_pin valida la build en disco y compone el status nuevo
+        # (rglob+stat): worker igual que /status y /reset.
+        status = await asyncio.to_thread(runtime.set_runtime_pin, body.pin)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await app_config.save()

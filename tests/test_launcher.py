@@ -759,7 +759,7 @@ async def test_launch_accepts_frontend_payload(client, sample_model_dir, mock_ll
 # G3 rodaja (c) variante B: aviso de deprecación de los backends gestionados
 # ollama/lm_studio. El camino sigue funcionando este ciclo pero TODO lanzamiento
 # con ellos trae ProcessInfo.deprecation; la vía external (la que sobrevive al
-# descarte en 0.20.0) y llama_server NUNCA deben traerlo.
+# descarte en 0.22.0) y llama_server NUNCA deben traerlo.
 # --------------------------------------------------------------------------
 
 
@@ -815,7 +815,7 @@ async def test_deprecated_notice_on_ollama_launch(client, sample_model_dir, prob
 
 
 async def test_surviving_paths_have_no_deprecation(client, mock_llama_server):
-    # external (la vía que reemplaza a los gestionados en 0.20.0) no puede traer
+    # external (la vía que reemplaza a los gestionados en 0.22.0) no puede traer
     # aviso: si algún día lo trae, el guard de red/adoptar quedó manchado.
     res = await client.post(
         "/api/launcher/launch",
@@ -1315,6 +1315,28 @@ def test_parse_flag_help_llama_gen_docs_format():
     assert m["--no-reasoning-preserve"] == ""
     # Los headers de sección no crean claves.
     assert "general" not in m and "context" not in m
+
+
+def test_parse_flag_help_alias_corto_con_salto_ancho():
+    # llama-gen-docs REAL deja el salto de columnas ENTRE el alias corto y el
+    # long flag (`-lzm,  --lazy-mode MODE  desc`). Un split ingenuo corta ahí
+    # y pierde el long flag: en el --help real de b13001 se perdían 65 de 344,
+    # incluidos --ctx-size, --spec-type y --lazy-mode (flagHelp vacío en la UI).
+    help_text = (
+        "model loading:\n"
+        "  -lzm,  --lazy-mode MODE                 on-demand reading of certain\n"
+        "  tensors, for example per-layer embeddings\n"
+        "  -ot,   --override-tensor <tensor name pattern>=<buffer type>,...\n"
+        "  -c,    --ctx-size N                      set the size of the prompt context\n"
+        "  --spec-type TYPE                         speculative decoding draft type\n"
+    )
+    m = launcher_module._parse_flag_help(help_text)
+    assert m["--lazy-mode"] == "on-demand reading of certain"
+    # Spec con metavariable y sin descripción: la clave existe con "" (el flag
+    # está soportado, simplemente el --help no trae texto).
+    assert m["--override-tensor"] == ""
+    assert m["--ctx-size"] == "set the size of the prompt context"
+    assert m["--spec-type"] == "speculative decoding draft type"
 
 
 async def test_probe_binary_parses_help_and_version(probeable_binary):

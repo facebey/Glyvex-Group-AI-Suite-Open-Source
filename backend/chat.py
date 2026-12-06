@@ -1281,6 +1281,14 @@ async def estimate_context(req: EstimateRequest) -> EstimateResponse:
     porque incluye la plantilla, los schemas de tools y el razonamiento que
     quedó en el KV.
     """
+    # G3 guard de red: /estimate sondea el endpoint (/tokenize, /props). Un
+    # endpoint no permitido se rechaza con el mismo 422 y texto que /chat y
+    # /endpoint-models (netguard); así el usuario ve POR QUÉ no se mide.
+    if not netguard.url_allowed(req.endpoint, "chat"):
+        raise HTTPException(
+            status_code=422, detail=netguard.rejection_text(req.endpoint, "chat")
+        )
+
     per_image = int(config.get("attachments.image_tokens_estimate", 1024))
     base_tokens = max(0, req.base_tokens)
 

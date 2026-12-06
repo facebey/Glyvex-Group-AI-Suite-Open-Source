@@ -47,8 +47,8 @@ function RunDetail({ run, onBack, onRunUpdated }) {
       <button type="button" onClick={onBack} className="flex items-center gap-1 text-sm text-glyvex-bg-muted hover:text-glyvex-text"><ArrowLeft size={14} /> {t("reports.backToHistory")}</button>
       <div className="bg-glyvex-card rounded-lg border border-glyvex-border-soft p-5 space-y-2">
         <p className="text-sm"><span className="text-glyvex-muted">{t("reports.detail.model")}:</span> {run.config.model_name || "—"}</p>
-        <p className="text-sm"><span className="text-glyvex-muted">Endpoint:</span> {run.config.endpoint}</p>
-        <p className="text-sm"><span className="text-glyvex-muted">Sets:</span> {run.config.sets.join(", ")}</p>
+        <p className="text-sm"><span className="text-glyvex-muted">{t("chatSidebar.endpoint")}:</span> {run.config.endpoint}</p>
+        <p className="text-sm"><span className="text-glyvex-muted">{t("reports.compare.sets")}:</span> {run.config.sets.join(", ")}</p>
         {Array.isArray(run.config.categories) && run.config.categories.length > 0 && (
           <p className="text-sm"><span className="text-glyvex-muted">{t("benchmark.categories.title")}:</span> {run.config.categories.join(", ")}</p>
         )}
@@ -74,10 +74,10 @@ function RunDetail({ run, onBack, onRunUpdated }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="bg-glyvex-card text-left text-glyvex-muted">
-              <th className="px-3 py-2 font-medium">Set</th><th className="px-3 py-2 font-medium">Prompt</th>
+              <th className="px-3 py-2 font-medium">{t("benchmark.table.set")}</th><th className="px-3 py-2 font-medium">{t("benchmark.table.prompt")}</th>
               <th className="px-3 py-2 font-medium">t/s</th><th className="px-3 py-2 font-medium">TTFT</th>
-              <th className="px-3 py-2 font-medium">Tokens</th><th className="px-3 py-2 font-medium">Keywords</th>
-              <th className="px-3 py-2 font-medium">Score Judge</th><th className="px-3 py-2 font-medium">Reasoning</th>
+              <th className="px-3 py-2 font-medium">Tokens</th><th className="px-3 py-2 font-medium">{t("benchmark.table.keywords")}</th>
+              <th className="px-3 py-2 font-medium">{t("benchmark.table.scoreJudge")}</th><th className="px-3 py-2 font-medium">{t("benchmark.table.reasoning")}</th>
             </tr>
           </thead>
           <tbody>
@@ -192,12 +192,18 @@ export default function Reports() {
   }
 
   async function viewRunDetail(runId) {
-    const res = await fetch(`/api/benchmark/history/${runId}`);
-    if (!res.ok) {
-      setLoadError(t("reports.loadFailed", { status: res.status }));
-      return;
+    // El try/catch cubre el rechazo del fetch (backend caído), igual que doCompare.
+    try {
+      const res = await fetch(`/api/benchmark/history/${runId}`);
+      if (!res.ok) {
+        setLoadError(t("reports.loadFailed", { status: res.status }));
+        return;
+      }
+      setLoadError(null);
+      setViewRun(await res.json());
+    } catch (err) {
+      setLoadError(t("reports.loadFailed", { status: err.message }));
     }
-    setViewRun(await res.json());
   }
 
   async function doCompare() {
@@ -247,8 +253,8 @@ export default function Reports() {
               <tr className="bg-glyvex-card text-left text-glyvex-muted">
                 <th className="px-3 py-2 font-medium"></th>
                 <th className="px-3 py-2 font-medium">{t("reports.table.date")}</th><th className="px-3 py-2 font-medium">{t("reports.table.model")}</th>
-                <th className="px-3 py-2 font-medium">Sets</th><th className="px-3 py-2 font-medium">{t("reports.table.prompts")}</th>
-                <th className="px-3 py-2 font-medium">{t("benchmark.summary.avgTps")}</th><th className="px-3 py-2 font-medium">Avg Judge</th>
+                <th className="px-3 py-2 font-medium">{t("reports.compare.sets")}</th><th className="px-3 py-2 font-medium">{t("reports.table.prompts")}</th>
+                <th className="px-3 py-2 font-medium">{t("benchmark.summary.avgTps")}</th><th className="px-3 py-2 font-medium">{t("reports.table.avgJudge")}</th>
                 <th className="px-3 py-2 font-medium">{t("reports.table.duration")}</th>
                 <th className="px-3 py-2 font-medium">{t("reports.table.actions")}</th>
               </tr>

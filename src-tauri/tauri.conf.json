@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Glyvex AI Suite",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "identifier": "com.glyvex.aisuite",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -21,7 +21,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:7981 http://127.0.0.1:7982 http://127.0.0.1:7983 http://127.0.0.1:7984 http://127.0.0.1:7985 http://127.0.0.1:7986 http://127.0.0.1:7987 http://127.0.0.1:7988 http://127.0.0.1:7989 http://127.0.0.1:7990 ws://127.0.0.1:7981 ws://127.0.0.1:7982 ws://127.0.0.1:7983 ws://127.0.0.1:7984 ws://127.0.0.1:7985 ws://127.0.0.1:7986 ws://127.0.0.1:7987 ws://127.0.0.1:7988 ws://127.0.0.1:7989 ws://127.0.0.1:7990; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     }
   },
   "bundle": {

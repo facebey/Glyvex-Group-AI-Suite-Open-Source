@@ -62,7 +62,7 @@ try:
 except ImportError:
     winreg = None
 
-RUNTIME_PIN = "b12359"
+RUNTIME_PIN = "b13019"
 META_FILENAME = ".runtime-meta.json"
 BINARY_NAME = "llama-server.exe" if platform.system() == "Windows" else "llama-server"
 
@@ -88,36 +88,49 @@ def _platform_files(files: list[dict]) -> list[dict]:
 
 # Split de RT-10 en 2 niveles: motor base (CPU) siempre, y aceleración de la
 # familia detectada encima cuando existe paquete verificable. La fuente es la
-# build oficial de la release ggml-org/llama.cpp del pin (b12359, línea
-# v1.0.0-dev; la release v1.0.0 no publica binarios propios, el pipeline sigue
+# build oficial de la release ggml-org/llama.cpp del pin (b13019, línea
+# v1.1.1; las releases v1.x no publican binarios propios, el pipeline sigue
 # apuntando al nightly bNNNNN), descargada y verificada en la máquina de
-# desarrollo. El bump b11827 -> b12359 creció la superficie de flags de 335 a
-# 342 long-flags (1 removido: defrag-thold; +8: moe-cache-cpu-share, ple,
-# shard, models-memory-margin, media-allow-private-urls,
+# desarrollo. Bump histórico b11827 -> b12359: creció la superficie de flags
+# de 335 a 342 long-flags (1 removido: defrag-thold; +8: moe-cache-cpu-share,
+# ple, shard, models-memory-margin, media-allow-private-urls,
 # allow-unauthenticated-tools, tts-lang, tts-voice), verificado contra el
-# --help real de los binarios (Fase A, 2026-11-13). La línea 1.0.0 no cambió
-# el formato de --version: el probe sigue extrayendo el build con el mismo
-# parseo.
+# --help real de los binarios (Fase A, 2026-11-13).
+# Bump b12359 -> b13019 (2026-12-05): motivo funcional = la arquitectura
+# qwen4 (Qwen4-35B-A3B) entró en el core en b12969 (#33626) y los fixes MTP
+# qwen4exp landed en b13004 (#33702) y b13005 (#33778, mejora la aceptación
+# del draft en Qwen4-35B-A3B con draft-mtp). Cero removals/renames de flags
+# en el rango (verado release a release, análisis en
+# Files/Docs/design/runtime-bump-b12359-b13019-analisis.md); el parser de la
+# Suite ya estaba verado contra el --help real de la línea b13001 (343/344).
+# b13006 aporta un fix Vulkan OOB (rms_norm_mul_rope) y b13007 few-row MMQ
+# F8_E4M3 para Ampere/Ada. Target elegido el 2026-12-05 tras comparar la
+# cascada publicada ese día: b13017 optimiza el vision encoder Vulkan en AMD
+# RDNA3/4 (#33800 — la ruta RX 7600 + mmproj visión del QA); b13018 (SVE ARM)
+# y b13019 (inline-asm Itanium) no nos afectan. Cero cambios de flags en toda
+# la cascada y los tamaños de assets son idénticos a b13016. La línea v1.1.1
+# no cambió el formato de --version: el probe sigue extrayendo el build con el
+# mismo parseo.
 
 # Nivel 1: motor base (CPU). Corre en cualquier hardware x64 (Windows y
 # Linux); la aceleración, cuando existe para la familia, se extrae encima.
 BASE_SOURCES: list[dict] = [
     {
         "id": "official",
-        "description": "Build oficial ggml-org/llama.cpp b12359 (CPU)",
+        "description": "Build oficial ggml-org/llama.cpp b13019 (CPU)",
         "files": [
             {
                 "url": "https://github.com/ggml-org/llama.cpp/releases/download/"
-                       "b12359/llama-b12359-bin-win-cpu-x64.zip",
-                "sha256": "837c1655e87df3b66989f4be33a792a1399c785bf259038dc75c900096683e69",
+                       "b13019/llama-b13019-bin-win-cpu-x64.zip",
+                "sha256": "f28f04c9b7f127ac0ab0c2cb2cc0fc602fc8bd395a3876192c81bacc98fbc6f4",
                 "platforms": ["win"],
             },
             {
                 # Builds "ubuntu" target glibc vieja → compatibles con
                 # versiones nuevas (probado contra Ubuntu 26.04, RT-14).
                 "url": "https://github.com/ggml-org/llama.cpp/releases/download/"
-                       "b12359/llama-b12359-bin-ubuntu-x64.tar.gz",
-                "sha256": "0bc1f091e8916102b6d8f2cf944233a620e90a0f856c72d0ce41150c65c2e72e",
+                       "b13019/llama-b13019-bin-ubuntu-x64.tar.gz",
+                "sha256": "f9f088c9ec75e5a6efbd601edaabba8007d047ceba416d02200c9d02c5812c16",
                 "platforms": ["linux"],
             },
         ],
@@ -149,7 +162,7 @@ ACCEL_SOURCES: dict[str, list[dict]] = {
             # y para 7.5 ≤ cc < 10 cuando el driver instalado no llega al gate
             # de CUDA 13 (bundle autocontenido, el usuario no instala toolkit).
             "id": "official-cuda-12.4",
-            "description": "Build oficial ggml-org/llama.cpp b12359 (CUDA 12.4 + cuDART, Windows)",
+            "description": "Build oficial ggml-org/llama.cpp b13019 (CUDA 12.4 + cuDART, Windows)",
             "cuda_major": 12,
             # (RT-16) Flavor legible que se guarda en la meta y se muestra en
             # el badge: NUNCA se deriva del id (los ids no son estables entre
@@ -158,13 +171,15 @@ ACCEL_SOURCES: dict[str, list[dict]] = {
             "files": [
                 {
                     "url": "https://github.com/ggml-org/llama.cpp/releases/download/"
-                            "b12359/llama-b12359-bin-win-cuda-12.4-x64.zip",
-                    "sha256": "e9c0abf442e8339c06728366c1ad2c711332f9939c0c00603fb75d85fd44c914",
+                            "b13019/llama-b13019-bin-win-cuda-12.4-x64.zip",
+                    "sha256": "65305a0144c80d64c6333ae7fb356a9fe8e9a8b3d7daba08073ea82150239a78",
                     "platforms": ["win"],
                 },
                 {
+                    # El paquete cuDART de Windows es el mismo asset sin tag en
+                    # toda la línea v1.x (sha idéntico al pineado en b12359).
                     "url": "https://github.com/ggml-org/llama.cpp/releases/download/"
-                            "b12359/cudart-llama-bin-win-cuda-12.4-x64.zip",
+                            "b13019/cudart-llama-bin-win-cuda-12.4-x64.zip",
                     "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
                     "platforms": ["win"],
                 },
@@ -177,20 +192,20 @@ ACCEL_SOURCES: dict[str, list[dict]] = {
             # driver 580 la GPU jamás se inicializaría con 13.5. La split
             # R580/R590 (12.8 | 13.5) es la misma que en Windows (12.4 | 13.5).
             "id": "official-cuda-12.8",
-            "description": "Build oficial ggml-org/llama.cpp b12359 (CUDA 12.8 + cuDART, Linux)",
+            "description": "Build oficial ggml-org/llama.cpp b13019 (CUDA 12.8 + cuDART, Linux)",
             "cuda_major": 12,
             "flavor": "cuda-12.8",
             "files": [
                 {
                     "url": "https://github.com/ggml-org/llama.cpp/releases/download/"
-                            "b12359/llama-b12359-bin-ubuntu-cuda-12.8-x64.tar.gz",
-                    "sha256": "50c937bec5bbd9f74c99138034f7403283ee21f1943f2429d7b1e4c079eafc11",
+                            "b13019/llama-b13019-bin-ubuntu-cuda-12.8-x64.tar.gz",
+                    "sha256": "290c150edfddbebb24fee5d830cbcd828e505cd74921bd46226a7e7c68830cf9",
                     "platforms": ["linux"],
                 },
                 {
                     "url": "https://github.com/ggml-org/llama.cpp/releases/download/"
-                            "b12359/cudart-llama-b12359-bin-ubuntu-cuda-12.8-x64.tar.gz",
-                    "sha256": "75a12d227f44a391608992329241765343bd143ee9445b90dc62e154ee726e5d",
+                            "b13019/cudart-llama-b13019-bin-ubuntu-cuda-12.8-x64.tar.gz",
+                    "sha256": "10a4946cb45eb2fbd1ca16bcb091cc7107b95b24a9bd2a0084b277fe05df9ac8",
                     "platforms": ["linux"],
                 },
             ],
@@ -202,32 +217,32 @@ ACCEL_SOURCES: dict[str, list[dict]] = {
             # TIRÓ Maxwell/Pascal/Volta (13.5 compila de 75 hasta 120a/121a;
             # cero Pascal), por eso NUNCA es default para cc < 7.5 (RT-15).
             "id": "official",
-            "description": "Build oficial ggml-org/llama.cpp b12359 (CUDA 13.5 + cuDART)",
+            "description": "Build oficial ggml-org/llama.cpp b13019 (CUDA 13.5 + cuDART)",
             "cuda_major": 13,
             "flavor": "cuda-13.5",
             "files": [
                 {
                     "url": "https://github.com/ggml-org/llama.cpp/releases/download/"
-                           "b12359/llama-b12359-bin-win-cuda-13.5-x64.zip",
-                    "sha256": "1de9ca1ff408d6e348ea0007c6880ad2393311a02e7799bcde26dc16daef03dd",
+                           "b13019/llama-b13019-bin-win-cuda-13.5-x64.zip",
+                    "sha256": "18cc9e58f912cc0fe21f2524b5585ffb9666d04904289b5e4c4cc6929c2d1d9e",
                     "platforms": ["win"],
                 },
                 {
                     "url": "https://github.com/ggml-org/llama.cpp/releases/download/"
-                           "b12359/cudart-llama-bin-win-cuda-13.5-x64.zip",
+                           "b13019/cudart-llama-bin-win-cuda-13.5-x64.zip",
                     "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba",
                     "platforms": ["win"],
                 },
                 {
                     "url": "https://github.com/ggml-org/llama.cpp/releases/download/"
-                           "b12359/llama-b12359-bin-ubuntu-cuda-13.5-x64.tar.gz",
-                    "sha256": "9440f417615bed0e191acef03bff0249117d2be74335358265a6d28475a9baf0",
+                           "b13019/llama-b13019-bin-ubuntu-cuda-13.5-x64.tar.gz",
+                    "sha256": "a9056dde4f79168beb8f41c891ea01d4414c4483444dfe95c27690d59e50572c",
                     "platforms": ["linux"],
                 },
                 {
                     "url": "https://github.com/ggml-org/llama.cpp/releases/download/"
-                           "b12359/cudart-llama-b12359-bin-ubuntu-cuda-13.5-x64.tar.gz",
-                    "sha256": "976a9146bb8a487a6ea701224d7fb14b05e494ab3c8f5c1799ffc4e5805d640c",
+                           "b13019/cudart-llama-b13019-bin-ubuntu-cuda-13.5-x64.tar.gz",
+                    "sha256": "93f3ff5bf61a6c7a9e40e607c23625bf308bb7ca99c8c3fdfa4ae5f6f08b376a",
                     "platforms": ["linux"],
                 },
             ],
@@ -247,18 +262,18 @@ ACCEL_SOURCES: dict[str, list[dict]] = {
             "id": "official-vulkan",
             "accel": "vulkan",
             "flavor": "vulkan",
-            "description": "Build oficial ggml-org/llama.cpp b12359 (Vulkan)",
+            "description": "Build oficial ggml-org/llama.cpp b13019 (Vulkan)",
             "files": [
                 {
                     "url": "https://github.com/ggml-org/llama.cpp/releases/download/"
-                            "b12359/llama-b12359-bin-win-vulkan-x64.zip",
-                    "sha256": "e8d18c6e4210cca87e7307c2ea78363ac8d158e4e1397358ec96ab70b53a0d5e",
+                            "b13019/llama-b13019-bin-win-vulkan-x64.zip",
+                    "sha256": "3acafdd9467e7f0e5bac41274ea1da85245a3e5535c728d406988f75d3f2daef",
                     "platforms": ["win"],
                 },
                 {
                     "url": "https://github.com/ggml-org/llama.cpp/releases/download/"
-                            "b12359/llama-b12359-bin-ubuntu-vulkan-x64.tar.gz",
-                    "sha256": "19b60f00395a3f4954e46a5037695bc1d843404fc9d3124f82a612ecd8fbe9f0",
+                            "b13019/llama-b13019-bin-ubuntu-vulkan-x64.tar.gz",
+                    "sha256": "6608880bec3d7405e69e3e4836568dde659ffc8b9f78b2445c13f3a97a1ce045",
                     "platforms": ["linux"],
                 },
             ],
@@ -278,18 +293,18 @@ ACCEL_SOURCES: dict[str, list[dict]] = {
             "id": "official-rocm-10.0",
             "accel": "rocm",
             "flavor": "rocm",
-            "description": "Build oficial ggml-org/llama.cpp b12359 (ROCm 10.0)",
+            "description": "Build oficial ggml-org/llama.cpp b13019 (ROCm 10.0)",
             "files": [
                 {
                     "url": "https://github.com/ggml-org/llama.cpp/releases/download/"
-                            "b12359/llama-b12359-bin-win-rocm-10.0-x64.zip",
-                    "sha256": "d5021cebbd3bd50a7cab3b9f121a887e45df76c360ecfa927940aac3bb64a982",
+                            "b13019/llama-b13019-bin-win-rocm-10.0-x64.zip",
+                    "sha256": "43578ab50b77aec4a4ff9eb26e3ba519d1406edaa18fde562574ec10c4664995",
                     "platforms": ["win"],
                 },
                 {
                     "url": "https://github.com/ggml-org/llama.cpp/releases/download/"
-                            "b12359/llama-b12359-bin-ubuntu-rocm-10.0-x64.tar.gz",
-                    "sha256": "2d934c367e613ec67a5f78dffa450ee30bc3a6024f559b70c207896ee4bc9108",
+                            "b13019/llama-b13019-bin-ubuntu-rocm-10.0-x64.tar.gz",
+                    "sha256": "878f21bd5b4273f277d7249089b42e96236d2804089437d50281ae9b759544de",
                     "platforms": ["linux"],
                 },
             ],
@@ -429,7 +444,7 @@ def _system_driver_major() -> int | None:
 # requiere driver r580+ (minor version compatibility); el build upstream
 # 13.5 pinnado aquí se validó en Linux solo con r590+ (ver ACCEL_SOURCES),
 # así que el gate usa el valor conservativo que satisface ambos. Ajustable
-# tras confirmación en vivo (QA del ítem). Split R580/R590 intacta en b12359:
+# tras confirmación en vivo (QA del ítem). Split R580/R590 intacta en b13019:
 # driver < 590 baja a CUDA 12.8 (Linux) / 12.4 (Windows).
 _CUDA13_DRIVER_GATE = 590
 
@@ -847,7 +862,7 @@ def set_runtime_pin(pin: str | None) -> dict:
         logger.info("rollback de runtime limpiado: se usa el oficial %s", RUNTIME_PIN)
         return runtime_status()
     if not _PIN_RE.fullmatch(raw):
-        raise ValueError("Formato de pin inválido (se espera algo como 'b12359')")
+        raise ValueError("Formato de pin inválido (se espera algo como 'b13019')")
     if not _build_ready(_managed_dir(raw)):
         raise ValueError(
             f"No hay una build instalada para {raw}: el rollback solo puede "
@@ -947,8 +962,19 @@ def _extract_targz(archive: Path, target: Path) -> None:
                 dest.chmod(0o755)
 
 
+def _write_and_hash(fh, hasher, chunk: bytes) -> int:
+    """Escribe un chunk en disco y lo hashea (1 MB de IO + sha256 de CPU). Es un
+    helper sync que el llamador async dispara con asyncio.to_thread: el sha256
+    streaming de un paquete de ~700 MB bloqueaba el event loop durante cientos
+    de ms por chunk (UI/SSE congelados). Patrón ya usado en metrics.py / stt.py."""
+    fh.write(chunk)
+    hasher.update(chunk)
+    return len(chunk)
+
+
 async def _download_file(spec: dict, dest: Path, on_progress, index: int, total: int) -> None:
-    """Descarga un archivo con sha256 incremental; borra el parcial si falla."""
+    """Descarga un archivo con sha256 incremental; borra el parcial si falla.
+    El write+hash de cada chunk va a un worker (ver _write_and_hash)."""
     url = spec["url"]
     expected = spec["sha256"].lower()
     share = 1.0 / total
@@ -965,9 +991,9 @@ async def _download_file(spec: dict, dest: Path, on_progress, index: int, total:
                 total_bytes = int(resp.headers.get("content-length") or 0)
                 with open(dest, "wb") as fh:
                     async for chunk in resp.aiter_bytes(1024 * 1024):
-                        fh.write(chunk)
-                        hasher.update(chunk)
-                        downloaded += len(chunk)
+                        downloaded += await asyncio.to_thread(
+                            _write_and_hash, fh, hasher, chunk
+                        )
                         if total_bytes:
                             on_progress(
                                 (base + share * downloaded / total_bytes) * 100,
@@ -1050,7 +1076,8 @@ async def download_runtime(
     base = _select_base_source()
     if base is None:
         raise RuntimeError("No hay fuente de runtime base con sha256 verificable")
-    family = detect_gpu_family()
+    # detect_gpu() puede spawear nvidia-smi / leer sysfs: fuera del loop.
+    family = await asyncio.to_thread(detect_gpu_family)
     accel = _select_accel_source(family, accel_choice)
     if on_progress is None:
         on_progress = lambda pct, detail: None  # noqa: E731
@@ -1059,7 +1086,10 @@ async def download_runtime(
     _downloading = True
     try:
         if work.exists():
-            shutil.rmtree(work)
+            # rmtree/extract/_dir_size_mb son trabajo de disco que corre dentro
+            # de esta corutina: todos van a un worker (asyncio.to_thread) para
+            # no bloquear el event loop mientras la UI espera el SSE.
+            await asyncio.to_thread(shutil.rmtree, work)
         work.mkdir(parents=True, exist_ok=True)
         # Etapa 1: motor base.
         base_files = _platform_files(base["files"])
@@ -1069,11 +1099,11 @@ async def download_runtime(
         # build se instala. La meta de éxito/error va en esa dir.
         target = official_runtime_dir()
         if target.exists():
-            shutil.rmtree(target)
+            await asyncio.to_thread(shutil.rmtree, target)
         target.mkdir(parents=True, exist_ok=True)
         on_progress(50, "Extrayendo motor base")
         for archive in sorted(work.glob("*.zip")) + sorted(work.glob("*.tar.gz")):
-            _extract_archive(archive, target)
+            await asyncio.to_thread(_extract_archive, archive, target)
             archive.unlink()
         if not (target / BINARY_NAME).exists():
             raise RuntimeError(f"El binario {BINARY_NAME} no está en el archive base")
@@ -1099,7 +1129,7 @@ async def download_runtime(
                 await _download_stage(_platform_files(accel["files"]), work, on_progress, 50.0, 100.0)
                 on_progress(100, "Extrayendo aceleración GPU")
                 for archive in sorted(work.glob("*.zip")) + sorted(work.glob("*.tar.gz")):
-                    _extract_archive(archive, target)
+                    await asyncio.to_thread(_extract_archive, archive, target)
                     archive.unlink()
                 accel_id = accel["id"]
             except BaseException as exc:
@@ -1125,12 +1155,12 @@ async def download_runtime(
             "accel_error": accel_error,
             "cuda_note": _cuda_note() if accel_id else None,
             "date": datetime.now(timezone.utc).isoformat(),
-            "size_mb": _dir_size_mb(target),
+            "size_mb": await asyncio.to_thread(_dir_size_mb, target),
             "files": [Path(s["url"]).name for s in base_files]
                      + ([Path(s["url"]).name for s in _platform_files(accel["files"])]
                         if accel else []),
         }, target)
-        shutil.rmtree(work, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, work, ignore_errors=True)
         # (RT-13) Retención de builds anteriores. keep_previous=True (param de
         # RT-12, Fase A de un bump) conserva TODAS. Por defecto se aplica
         # runtime.keep_previous_builds (default 1): sobrevive la build anterior
@@ -1150,7 +1180,7 @@ async def download_runtime(
                     "build anterior %s descartada por retención (keep_previous_builds=%d)",
                     orphan.name, keep_n,
                 )
-                shutil.rmtree(orphan, ignore_errors=True)
+                await asyncio.to_thread(shutil.rmtree, orphan, ignore_errors=True)
         logger.info(
             "runtime %s listo desde %s (accel: %s)",
             RUNTIME_PIN, base["id"], accel_id or "none",
@@ -1159,9 +1189,9 @@ async def download_runtime(
         # dentro del try evalúa el argumento antes de que el finally corra, y así
         # reportaría "downloading" en vez de "ready". El finally queda como red.
         _downloading = False
-        return runtime_status()
+        return await asyncio.to_thread(runtime_status)
     except BaseException as exc:
-        shutil.rmtree(work, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, work, ignore_errors=True)
         # La meta de error va en la dir OFICIAL: es lo que se intentó instalar.
         # Si hay un rollback activo, su build no se contamina (RT-13).
         _write_meta({

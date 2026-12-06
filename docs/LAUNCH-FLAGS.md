@@ -27,13 +27,17 @@ there always matches your installed build.
   everything else. The app's own infra is kept: `--verbosity` (logs) and
   `--metrics` (Monitor).
 - **Experimental channel (`extra_args`).** Flags the Suite doesn't model as fields
-  yet can be passed as extra args (API/CLI; UI comes later). They are emitted at
+  yet can be passed as extra args — through the API, the CLI, or the Launcher's
+  Advanced section (free-text field). They are emitted at
   the end of the command — automatic mode included — so a repeated flag overrides
   its builder equivalent by last occurrence. They go through the same capability
   probe: unknown to the build = dropped and reported, like any optional flag.
   Long-flags `--...` with their value only, max 20 tokens; reserved and not
   redefinable: `--model`, `--port`, `--host`, `--api-key`, `--metrics`,
   `--verbosity`, `--log-file`, `--chat-template(-file)`.
+  Verified use case: `--ple <file.gguf>` (llama.cpp alias for `--shard`) attaches
+  external GGUF shards — the Suite uses it to run Qwen4-35B-A3B with an external
+  quantized PLE table; the full record is in `models-verified.md`.
 
 Defaults below are the **app defaults** (what the Launcher sets). Where the build
 default differs, it's noted in the Impact or Default column.
@@ -67,7 +71,7 @@ default differs, it's noted in the Impact or Default column.
 |------|--------------|--------|---------|----------------|
 | `--n-gpu-layers` | How many model layers to offload to the GPU. `-1` = all. | More layers on GPU = much faster, but more VRAM. `0` = CPU only. | `-1` (all). `gpu_mode="cpu_only"` forces `0`. | Lower it until the model fits in VRAM; `-1` when it fits. |
 | `--flash-attn` | Flash Attention (reduces KV memory + speeds decode). | on = less KV VRAM, faster. | `on` (toggle). | Keep on. With FA the KV types below must be symmetric pairs. |
-| `--load-mode` | How the model file is mapped into memory (`auto`/`none`/`mmap`/`mlock`/`mmap+mlock`/`dio`). | `mlock`/`mmap+mlock` pin the file in RAM (no re-reads); `mmap` lazy-loads. | `auto` (toggle; OFF = build default). | `mlock` if you want the whole model resident; leave `auto` otherwise. |
+| `--load-mode` | How the model file is mapped into memory (`auto`/`none`/`mmap`/`mlock`/`mmap+mlock`/`dio`). | `mlock`/`mmap+mlock` pin the file in RAM (no re-reads); `mmap` lazy-loads. | `auto` (dropdown; the build default is also `auto`). | `mlock` if you want the whole model resident; leave `auto` otherwise. |
 | `--numa` | NUMA policy. Requires a value: `distribute`/`isolate`/`numactl`. | Matters only on multi-socket NUMA hosts. | off (toggle; app sends `distribute`). | Only on NUMA machines. |
 | `--no-kv-offload` | Keep the KV cache on CPU, not GPU. | Frees GPU VRAM at the cost of speed. | off (toggle). | Only if you're VRAM-starved and can afford slower decode. |
 
@@ -170,7 +174,7 @@ doesn't override them.
 | `--api-key` | Bearer key required to call the server. | `SECRET_FLAG` — never logged. | `""` (off). | Set if you expose the port beyond localhost. |
 | `--sleep-idle-seconds` | Free VRAM after N s idle. `0` = off. | Lets other tasks use the GPU. | `0` (off; toggle). | Set to reclaim VRAM between sessions. |
 | `--no-warmup` | Skip the empty warmup run at startup. | On by default the app does a warmup; this disables it. | warmup **on** (app sends `--no-warmup` only when OFF). | Leave on (warmup makes the first reply faster). |
-| `--lazy-mode` | On-demand loading of large tensors. `auto` = only >4 GiB. | Trades a little startup latency for less upfront I/O. | `auto` (toggle). | Leave `auto`. |
+| `--lazy-mode` | On-demand loading of large tensors. `auto` = only >4 GiB. | Trades a little startup latency for less upfront I/O. | `auto` (dropdown: `auto`/`on`/`off`). | Leave `auto`. |
 
 ## Validations (422 before launch)
 

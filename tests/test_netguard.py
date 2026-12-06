@@ -11,6 +11,8 @@ con IPs públicas LITERALES (el guard las descarta antes de tocar el socket).
 import socket
 from contextlib import contextmanager
 
+import pytest
+
 import netguard
 from config import config
 from mock_llm_server import set_models_auth
@@ -21,6 +23,15 @@ _NETWORK_KEYS = (
     "allow_external_benchmark",
     "allow_external_launcher",
 )
+
+
+@pytest.fixture(autouse=True)
+def _clear_resolve_cache():
+    """La caché TTL de netguard es módulo-global: se limpia entre tests para
+    que un mock de getaddrinfo de un test no contamine al siguiente."""
+    netguard._resolve_cache.clear()
+    yield
+    netguard._resolve_cache.clear()
 
 
 @contextmanager
@@ -92,6 +103,50 @@ def test_nombre_que_no_resuelve_se_rechaza(monkeypatch):
 
     monkeypatch.setattr(netguard.socket, "getaddrinfo", boom)
     assert not netguard.host_is_local("noexiste.invalid")
+    # Un fallo de resolución NO se cachea: la próxima llamada reintenta.
+    calls = 0
+
+    def ok(*a, **k):
+        nonlocal calls
+        calls += 1
+        return [(2, 1, 6, "", ("192.168.1.5", 0))]
+
+    monkeypatch.setattr(netguard.socket, "getaddrinfo", ok)
+    assert netguard.host_is_local("noexiste.invalid")
+    assert calls == 1
+
+
+def test_resolucion_de_nombre_se_cachea_con_ttl(monkeypatch):
+    # /estimate y el proxy validan por request: el mismo host no puede pagar
+    # un getaddrinfo cada vez. Dos llamadas seguidas → una resolución.
+    calls = 0
+
+    def resolve(*a, **k):
+        nonlocal calls
+        calls += 1
+        return [(2, 1, 6, "", ("192.168.50.55", 0))]
+
+    monkeypatch.setattr(netguard.socket, "getaddrinfo", resolve)
+    assert netguard.host_is_local("strata.lan")
+    assert netguard.host_is_local("strata.lan")
+    assert calls == 1
+
+
+def test_cache_expirada_vuelve_a_resolver(monkeypatch):
+    # Anti-rebinding: el cacheo tiene ventana acotada (TTL). Con el TTL ya
+    # vencido, la siguiente llamada re-resuelve (no queda IP pinneada).
+    calls = 0
+
+    def resolve(*a, **k):
+        nonlocal calls
+        calls += 1
+        return [(2, 1, 6, "", ("192.168.50.55", 0))]
+
+    monkeypatch.setattr(netguard.socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(netguard, "_RESOLVE_TTL_S", -1.0)
+    assert netguard.host_is_local("strata.lan")
+    assert netguard.host_is_local("strata.lan")
+    assert calls == 2
 
 
 def test_toggles_por_modulo():
@@ -240,6 +295,34 @@ async def test_chat_capabilities_no_toca_endpoint_publico(client):
     res = await client.get("/api/chat/capabilities", params={"endpoint": "http://8.8.8.8:8080"})
     assert res.status_code == 200
     assert res.json()["reachable"] is False
+
+
+async def test_estimate_con_endpoint_no_local_422(client):
+    # /estimate sondea el endpoint (/tokenize): un endpoint público se rechaza
+    # con el mismo 422 y texto que /chat y /endpoint-models, sin abrir conexión.
+    res = await client.post(
+        "/api/chat/estimate",
+        json={
+            "endpoint": "http://8.8.8.8:8080",
+            "messages": [{"role": "user", "content": "hola"}],
+        },
+    )
+    assert res.status_code == 422
+    assert "red local" in res.json()["detail"]
+
+
+async def test_estimate_con_endpoint_local_sigue_funcionando(client, mock_llama_server):
+    # Regresión del guard (mismo criterio que test_launcher_external_local):
+    # 127.0.0.1 pasa igual que antes y la medición funciona.
+    res = await client.post(
+        "/api/chat/estimate",
+        json={
+            "endpoint": mock_llama_server,
+            "messages": [{"role": "user", "content": "hola"}],
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["tokens"] > 0
 
 
 async def test_benchmark_run_rechaza_endpoint_publico_con_422(client):

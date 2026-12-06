@@ -33,7 +33,10 @@ def _sse(payload: dict) -> str:
 
 @router.get("/status")
 async def status() -> dict:
-    return kokoro_runtime.kokoro_runtime_status()
+    # kokoro_runtime_status importa kokoro-onnx/onnxruntime (varios segundos en
+    # la primera llamada) y stat de archivos: worker (asyncio.to_thread) para no
+    # bloquear el event loop.
+    return await asyncio.to_thread(kokoro_runtime.kokoro_runtime_status)
 
 
 @router.get("/voices")
@@ -64,12 +67,18 @@ async def model_download() -> StreamingResponse:
     task = asyncio.create_task(runner())
 
     async def event_stream():
-        while True:
-            event = await queue.get()
-            yield _sse(event)
-            if event["type"] in ("done", "error"):
-                break
-        await task
+        try:
+            while True:
+                event = await queue.get()
+                yield _sse(event)
+                if event["type"] in ("done", "error"):
+                    break
+            await task
+        finally:
+            # SEC2-09: cancelar el task si el cliente corta la conexión (ver
+            # runtime_api.py — mismo guard en todos los runners SSE de descarga).
+            if not task.done():
+                task.cancel()
 
     return StreamingResponse(
         event_stream(),

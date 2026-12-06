@@ -1,0 +1,30 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "backend",
+  "description": "Capacidades de la ventana principal cuando carga desde el origen del backend (escalera 7981-7990): es donde vive la UI en producción (redirect del bootstrap, PERS-1) y donde localStorage es persistente. SEC2-06/SEC2-21: permisos explícitos en lugar de los sets *::default — updater solo check + download-and-install (lo que usa lib/tauri.js), dialog solo open (pickPath.js), shell solo open (openExternal), process solo restart (relaunch tras instalar).",
+  "windows": ["main"],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:7981",
+      "http://127.0.0.1:7982",
+      "http://127.0.0.1:7983",
+      "http://127.0.0.1:7984",
+      "http://127.0.0.1:7985",
+      "http://127.0.0.1:7986",
+      "http://127.0.0.1:7987",
+      "http://127.0.0.1:7988",
+      "http://127.0.0.1:7989",
+      "http://127.0.0.1:7990"
+    ]
+  },
+  "permissions": [
+    "core:default",
+    "sidecar-control",
+    "ui-lang",
+    "updater:allow-check",
+    "updater:allow-download-and-install",
+    "process:allow-restart",
+    "shell:allow-open",
+    "dialog:allow-open"
+  ]
+}

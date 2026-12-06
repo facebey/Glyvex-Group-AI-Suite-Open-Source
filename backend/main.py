@@ -4,6 +4,7 @@ main.py — App principal de Glyvex-AI-Suite.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import platform
@@ -12,6 +13,7 @@ import time
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,8 +23,9 @@ from pydantic import BaseModel
 from starlette.middleware.gzip import GZipMiddleware
 
 from config import config
+from csp import CSP_POLICY, SECURITY_HEADERS, headers_for_document
 from paths import BUNDLE_DIR, DATA_DIR, ENV_NAME, FROZEN
-from database import db_all_attachment_ids, init_db
+from database import db_all_attachment_ids, dispose_engine, init_db
 import benchmark
 import chat
 import agent_bridge
@@ -62,7 +65,7 @@ if sys.platform == "win32":
 # (glyvex.spec, datas → _internal/frontend/dist).
 FRONTEND_DIST = BUNDLE_DIR / "frontend" / "dist"
 
-APP_VERSION = "0.18.0"
+APP_VERSION = "0.19.0"
 APP_NAME = "Glyvex-AI-Suite"
 APP_START_MONOTONIC = time.monotonic()
 
@@ -157,6 +160,10 @@ async def lifespan(app: FastAPI):
         # instancia publico (los servers que gestione ya no van a seguir sirviendo).
         await agent_bridge.cleanup_all()
         stt.unload_model()
+        # SEC2-13: cerrar el engine/pool de SQLite al apagar. Antes el engine
+        # quedaba abierto hasta que el proceso muriera; con la app empaquetada
+        # eso mantenía el archivo .db y su WAL abiertos durante el cierre.
+        await dispose_engine()
 
 
 app = FastAPI(title="Glyvex-AI-Suite", version=APP_VERSION, lifespan=lifespan)
@@ -194,6 +201,87 @@ app.add_middleware(
 # ~1.3 MB). SSE y WebSocket quedan fuera: exclude_content_types incluye
 # text/event-stream por defecto y la middleware no toca conexiones no-HTTP.
 app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+
+# ---------------------------------------------------------------------------
+# SEC2-01 (CSRF): guard de Origin para requests state-changing de /api.
+#
+# Cualquier web que el usuario tenga abierta podía disparar un form POST
+# cross-origin SIMPLE a la API local (sin preflight y sin CORS para ejecutarse
+# — el ataque no necesita leer la respuesta) y gatillar resets destructivos
+# como /api/config/reset o /api/runtime/reset. Los navegadores adjuntan
+# `Origin` a los POST cross-origin (también a los de formularios), así que el
+# control es: si viene `Origin` y no es confiable, 403. Confiable = la lista
+# CORS (GLYVEX_CORS_ORIGINS), un host loopback/Tauri en cualquier puerto (el
+# dev server de Vite corre con changeOrigin y la webview de Tauri vive en
+# 127.0.0.1:<puerto>; una web remota NO puede fingir un Origin loopback) o el
+# mismo Host del request (despliegues LAN). Un sitio no puede fingir ningún
+# caso; "null" (iframes sandbox/data:) se rechaza.
+#
+# Sin `Origin` se deja pasar: los clientes no-navegador (curl, los tests,
+# glyvex-provisions) no lo mandan, y CSRF es un vector de navegador — un
+# proceso local con socket crudo ya tiene acceso directo y el guard no lo
+# protege (ni hace falta). Los métodos seguros (GET/HEAD/OPTIONS) quedan
+# fuera: el preflight lo resuelve CORSMiddleware y un GET forzado no tiene
+# el impacto de un reset. Es ASGI puro (no BaseHTTPMiddleware) para no
+# entrometer con los streams SSE/WebSocket de chat, logs y descargas.
+# ---------------------------------------------------------------------------
+
+_CSRF_STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_CSRF_TRUSTED_HOSTS = frozenset({"localhost", "tauri.localhost", "127.0.0.1", "::1"})
+
+
+def _csrf_origin_allowed(origin: str, host: str) -> bool:
+    try:
+        parsed = urlsplit(origin)
+    except ValueError:
+        return False
+    hostname = (parsed.hostname or "").lower()
+    if not hostname:  # "null" y Origin basura
+        return False
+    if origin in _cors_origins():
+        return True
+    if hostname in _CSRF_TRUSTED_HOSTS:
+        return True
+    return bool(host) and parsed.netloc.lower() == host.lower()
+
+
+class CsrfOriginGuard:
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http":
+            path = scope.get("path", "")
+            if (
+                scope.get("method") in _CSRF_STATE_CHANGING_METHODS
+                and (path == "/api" or path.startswith("/api/"))
+            ):
+                headers = {
+                    key.decode("latin-1").lower(): value.decode("latin-1")
+                    for key, value in scope.get("headers", [])
+                }
+                origin = headers.get("origin")
+                if origin is not None and not _csrf_origin_allowed(
+                    origin, headers.get("host", "")
+                ):
+                    body = json.dumps(
+                        {"detail": "Origen no permitido para cambios de estado (CSRF)."}
+                    ).encode("utf-8")
+                    await send({
+                        "type": "http.response.start",
+                        "status": 403,
+                        "headers": [
+                            (b"content-type", b"application/json"),
+                            (b"content-length", str(len(body)).encode("ascii")),
+                        ],
+                    })
+                    await send({"type": "http.response.body", "body": body})
+                    return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(CsrfOriginGuard)
 
 api_router = APIRouter(prefix="/api")
 
@@ -355,6 +443,10 @@ class ImmutableStaticFiles(StaticFiles):
         response = await super().get_response(path, scope)
         if response.status_code in (200, 206, 304):
             response.headers["Cache-Control"] = _CACHE_IMMUTABLE
+            # SEC2-05: nosniff en chunks JS/CSS del bundle. La CSP no va acá:
+            # quien carga estos recursos es el documento, y ese ya la trae.
+            for name, value in SECURITY_HEADERS.items():
+                response.headers[name] = value
         return response
 
 
@@ -370,7 +462,13 @@ def mount_frontend(app: FastAPI, dist: Path) -> None:
     y gana el matching; /assets pasa por StaticFiles (sanitiza el path).
     """
     if (dist / "assets").is_dir():
-        app.mount("/assets", ImmutableStaticFiles(directory=str(dist / "assets")), name="assets")
+        # SEC2-05: nosniff en los chunks/fuentes del bundle (la CSP va en el
+        # documento, no en recursos que la página ya gobernó con ella).
+        app.mount(
+            "/assets",
+            ImmutableStaticFiles(directory=str(dist / "assets")),
+            name="assets",
+        )
 
     @app.get("/gx-version.json", include_in_schema=False)
     async def gx_version():
@@ -383,7 +481,9 @@ def mount_frontend(app: FastAPI, dist: Path) -> None:
         if not stamp.is_file():
             return JSONResponse({"detail": "Not Found"}, status_code=404)
         return FileResponse(
-            stamp, media_type="application/json", headers={"Cache-Control": "no-store"}
+            stamp,
+            media_type="application/json",
+            headers={"Cache-Control": "no-store", **SECURITY_HEADERS},
         )
 
     @app.get("/{full_path:path}", include_in_schema=False)
@@ -407,13 +507,19 @@ def mount_frontend(app: FastAPI, dist: Path) -> None:
                     return FileResponse(
                         candidate,
                         media_type=media,
-                        headers={"Cache-Control": _CACHE_REVALIDATE},
+                        headers={
+                            "Cache-Control": _CACHE_REVALIDATE,
+                            **SECURITY_HEADERS,
+                        },
                     )
         # index.html: apunta a chunks con hash, así que debe revalidarse en
         # cada carga; si la webview reusa un index viejo, la UI del update
         # no aparece hasta F5 (causa raíz del staleness post-update).
+        # SEC2-05: el documento lleva la CSP explícita (única capa que aplica
+        # en todos los modos: la SPA siempre se sirve desde este origen).
         return FileResponse(
-            dist / "index.html", headers={"Cache-Control": _CACHE_REVALIDATE}
+            dist / "index.html",
+            headers={**headers_for_document(), "Cache-Control": _CACHE_REVALIDATE},
         )
 
 

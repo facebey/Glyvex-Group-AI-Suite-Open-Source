@@ -377,6 +377,7 @@
     "ttsKokoroDownloading": "Downloading the Kokoro model ({{pct}}%)…",
     "ttsKokoroDelete": "Delete model",
     "ttsKokoroDeleteConfirm": "Delete the Kokoro model ({{mb}} MB)? You will need to download it again to use this engine.",
+    "ttsKokoroDeleteError": "Could not delete the Kokoro model.",
     "ttsKokoroModelError": "The previous download failed; you can retry.",
     "ttsEnable": "Read chat responses aloud",
     "ttsVoice": "Voice",
@@ -552,6 +553,7 @@
     "queueTitle": "Requests processing and waiting for a free slot",
     "inProgress": " in progress",
     "waitingCount": "{{n}} waiting",
+    "queueLabel": "queue",
     "cacheLabel": "cache",
     "specLabel": "speculation",
     "cacheTitle": "Prompt tokens reused from the cache since the server started",
@@ -596,9 +598,12 @@
     "autoTitle": "Strict command: model + port only (build defaults). Keeps the infra: --verbosity and --metrics.",
     "advanced": "Advanced",
     "viewCommandTitle": "View the llama-server command that will run",
+    "viewGroup": "Group",
+    "viewList": "List",
     "command": "Command",
     "launching": "Launching…",
     "launch": "LAUNCH",
+    "restart": "Restart",
     "engineRuntimeOption": "Runtime (local llama.cpp)",
     "engineExternalOption": "External server",
     "engineDefaultRecommended": "Runtime — recommended and fully optimized",
@@ -696,7 +701,7 @@
     "mtpEmbeddedHint": "The model already ships the MTP head: it does not need a separate file.",
     "noPathRequired": "No path required",
     "browseGguf": "Browse GGUF file…",
-    "nDraftHint": "Tokens to speculate per step (--spec-draft-n-max).",
+    "nDraftHint": "Tokens to speculate per step (--spec-draft-n-max). Empty = per mode: draft-mtp uses 1 (long drafts rarely verify and cost speed); other draft modes use 5.",
     "nDraftMinHint": "Minimum draft tokens per step (--spec-draft-n-min). Empty = build default.",
     "pDraftMinHint": "Minimum probability to accept draft tokens (--spec-draft-p-min). Build default: 0.00 (no floor). 0.75 stops dubious speculation early.",
     "draftKvHint": "q8_0 saves ~50% of the draft VRAM vs the llama-server f16 default.",
@@ -770,6 +775,8 @@
     "sleepIdleHint": "Idle seconds until the server frees VRAM (0 = off).",
     "warmupLabel": "warmup (empty run at startup)",
     "lazyModeHint": "On-demand reading of large tensors (auto = only >4GiB).",
+    "experimentalArgsLabel": "experimental arguments",
+    "experimentalArgsHint": "llama.cpp flags not modeled by the Suite (long flags only, max 20 tokens). Reserved by the app: --model, --port, --host, --api-key, --metrics, --verbosity, --log-file, --chat-template. E.g. Qwen4: alternate engram table via --ple; RAM vs NVMe for that table via lazy_mode.",
     "processState": "Process state",
     "noActiveProcess": "No active process for this model.",
     "serverReady": "✓ Server ready",
@@ -1008,7 +1015,9 @@
     "processes": {
       "title": "Active processes",
       "empty": "No llama-server/ollama processes running.",
-      "colName": "Name"
+      "colName": "Name",
+      "colThreads": "Threads",
+      "colUptime": "Uptime"
     },
     "savings": {
       "label": "Saved by running local — no cloud",
@@ -1099,6 +1108,9 @@
     "customEndpointOption": "Other endpoint (external URL)",
     "apiKeyPh": "api key (optional)",
     "advancedMode": "Advanced mode",
+    "advTemperature": "Temperature",
+    "advMaxTokens": "Max tokens",
+    "advTimeout": "Timeout (s)",
     "simpleDefaults": "Using standard parameters: temperature 0.0, max tokens 2048, repetitions 1 and endpoint-default sampling. Enable 'Advanced mode' to adjust them.",
     "samplingHint": "Empty = endpoint default. top_k, min_p, repeat_penalty and seed are llama-server params; other endpoints may ignore them.",
     "repetitions": "Repetitions",
@@ -1171,7 +1183,9 @@
       "noStream": "The browser did not return a stream for the judge.",
       "judgeCatch": "Error evaluating with the judge.",
       "cancelFailed": "The server responded {{status}} while trying to cancel the benchmark",
-      "cancelNoResponse": "Could not cancel the benchmark (no server response)"
+      "cancelNoResponse": "Could not cancel the benchmark (no server response)",
+      "exportHtmlFailed": "The server responded {{status}} while generating the HTML report",
+      "exportHtmlNoResponse": "Could not generate the HTML report (no server response)"
     },
     "resultsTitle": "Results",
     "summary": {
@@ -1184,6 +1198,11 @@
     "chartTps": "t/s per prompt",
     "chartTtft": "TTFT vs generated tokens",
     "table": {
+      "set": "Set",
+      "prompt": "Prompt",
+      "keywords": "Keywords",
+      "scoreKw": "Score KW",
+      "scoreJudge": "Score Judge",
       "reasoning": "Reasoning"
     },
     "row": {
@@ -1378,7 +1397,7 @@
       "binaryPath": "{{name}} — binary path"
     },
     "backendRecommendedBadge": "Recommended — optimized",
-    "backendDeprecatedNote": "Deprecated since 0.20.0: the Suite will stop starting and managing this engine as its own process. Your models remain usable: run the engine with your model loaded and connect it from the Launcher as an external server (the model uses that engine's own configuration).",
+    "backendDeprecatedNote": "Deprecated: removal as a managed process is planned for 0.22.0. Your models remain usable: run the engine with your model loaded and connect it from the Launcher as an external server (the model uses that engine's own configuration).",
     "backendStrataNote": "External server / Strata: optional for models that don't fit on your hardware (LAN node). Adopted from the Launcher.",
     "browseFile": "Browse file…",
     "browseDirs": "Browse folder(s)…"

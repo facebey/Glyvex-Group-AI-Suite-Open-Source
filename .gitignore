@@ -24,6 +24,13 @@ src-tauri/resources/glyvex-backend/
 # se commitea ni sube; la pública (su contenido) vive en tauri.conf.json.
 .tauri/
 
+# SEC2-27: material de clave/certificados — si algo genera un .key/.pem/.p12/
+# .pfx en el repo, no puede llegar al index ni a un push por descuido.
+*.key
+*.pem
+*.p12
+*.pfx
+
 # Variante local de build (endpoint 127.0.0.1:9735 + bump de versión): solo en disco.
 # El override versionado es tauri.update-local.conf.json (no versionar duplicados del config completo)
 # Override mínimo para builds locales/CI de NSIS (lo escribe el checklist/flujo de release)

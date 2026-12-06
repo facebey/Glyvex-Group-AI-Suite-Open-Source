@@ -544,6 +544,7 @@ async def fetch_url(url: str) -> dict[str, Any]:
     # dirección interna (SSRF por redirección). Cada salto se re-checkea
     # contra _host_is_private igual que la URL original.
     current_url = url
+    current_parsed = parsed
     try:
         async with httpx.AsyncClient(
             timeout=settings["timeout_s"],
@@ -565,9 +566,19 @@ async def fetch_url(url: str) -> dict[str, Any]:
                         f"La redirección hacia `{next_url}` no es una URL "
                         "http(s) válida.",
                     )
+                # SEC2-11: no se acepta un downgrade https -> http en un salto
+                # hacia un host público. Un sitio público podría redirigir a http
+                # plano y meter en el contexto del modelo contenido alterable en
+                # tránsito (MITM), un vector de inyección indirecta. Se compara
+                # contra el scheme del salto anterior, no contra el de la URL
+                # original. Los destinos de red propia quedan excluidos: ahí no
+                # hay ruta pública que un tercero pueda alterar (y es el caso por
+                # el que el usuario activó allow_private_hosts, p. ej. un servicio
+                # local en http).
+                next_is_private = await asyncio.to_thread(_host_is_private, next_parsed.hostname)
                 if (
                     not settings["allow_private_hosts"]
-                    and await asyncio.to_thread(_host_is_private, next_parsed.hostname)
+                    and next_is_private
                 ):
                     return _failure(
                         "fetch_url",
@@ -575,7 +586,18 @@ async def fetch_url(url: str) -> dict[str, Any]:
                         "dirección de red interna, y el acceso a direcciones "
                         "privadas está deshabilitado.",
                     )
+                if (
+                    not next_is_private
+                    and current_parsed.scheme == "https"
+                    and next_parsed.scheme == "http"
+                ):
+                    return _failure(
+                        "fetch_url",
+                        f"La redirección de `{next_parsed.hostname}` baja de "
+                        "https a http; la Suite no sigue ese downgrade.",
+                    )
                 current_url = next_url
+                current_parsed = next_parsed
                 res = await client.get(current_url)
             if res.is_redirect:
                 return _failure(

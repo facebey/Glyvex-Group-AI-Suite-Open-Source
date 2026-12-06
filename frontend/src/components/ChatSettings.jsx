@@ -910,7 +910,29 @@ export default function ChatSettings({ config, onChange }) {
                 )
               )
                 return;
-              fetch("/api/tts/kokoro/model", { method: "DELETE" }).then(() => loadStatus());
+              // El borrado puede fallar (backend caído o 4xx/5xx): se muestra en el
+              // inline error que KokoroVoice ya usa para las descargas.
+              fetch("/api/tts/kokoro/model", { method: "DELETE" })
+                .then(async (res) => {
+                  if (!res.ok) {
+                    const detail = await res.json().catch(() => null);
+                    const error = new Error(t("chatSettings.ttsKokoroDeleteError"));
+                    error.detail = detail?.detail;
+                    throw error;
+                  }
+                  await loadStatus();
+                })
+                .catch((err) =>
+                  setDownloadErrors((prev) => ({
+                    ...prev,
+                    kokoroModel: {
+                      kind: "kokoroModel",
+                      message: err.detail
+                        ? `${t("chatSettings.ttsKokoroDeleteError")} (${err.detail})`
+                        : t("chatSettings.ttsKokoroDeleteError"),
+                    },
+                  }))
+                );
             }}
           />
         )}

@@ -141,7 +141,10 @@ const DEFAULT_LAUNCH_CONFIG = {
   // mtp_draft_model. draft-mtp con cabeza embebida NO lo necesita.
   draft_model: "",
   mtp_embedded: false,
-  n_draft: 5,
+  // null = default según el modo (draft-mtp: 1, demás modos draft: 5),
+  // resuelto por el backend. Medido en Qwen4: drafts largos casi no se
+  // aceptan con cabeza MTP embebida y cuestan velocidad.
+  n_draft: null,
   // Pisos de la especulación. null = no emitir (default de la build:
   // p-min 0.00 = acepta tokens del draft sin piso de confianza).
   n_draft_min: null,
@@ -196,6 +199,12 @@ const DEFAULT_LAUNCH_CONFIG = {
   sleep_idle_seconds: 0,
   warmup: true,
   lazy_mode: "auto",
+  // EXP-UI: canal experimental del backend (LaunchConfig.extra_args). Flags de
+  // llama.cpp que la Suite NO modela, p. ej. --ple (tablas engram alternativas)
+  // o --override-tensor. Viaja como lista de tokens; las reglas las valida el
+  // backend (solo long-flags, máx. 20 tokens, flags reservados -> 422). Vacío
+  // [] = el builder no emite nada extra (comportamiento idéntico a 0.18.0).
+  extra_args: [],
   // Token budget nativo del server para el reasoning (-1 = sin límite).
   reasoning_budget: -1,
   // -- Chat template override (CHAT-TPL-FLAG) ---------------------------
@@ -321,6 +330,9 @@ const TEMPLATE_FIELDS = [
   // override es parte del lanzamiento; sin él la receta reaplicada no
   // reproduce el launch.
   "chat_template_text",
+  // EXP-UI: los flags experimentales también son parte de la receta (una
+  // corrida con --ple/-ot no se reproduce sin ellos).
+  "extra_args",
   // Fuera a propósito: mmproj_path (lo aporta el modelo seleccionado),
   // api_key/log_file/backend (fijos, no son parte de la receta).
 ];
@@ -1367,7 +1379,7 @@ function ServerVitalsStrip({ processId, state }) {
 
         {show("launcher.queue") && (
         <div className="flex items-center gap-2" title={t("vitals.queueTitle")}>
-          <span className="text-glyvex-muted">cola</span>
+          <span className="text-glyvex-muted">{t("vitals.queueLabel")}</span>
           <span className="font-medium tabular-nums text-glyvex-text">
             {processing ?? "—"}
             <span className="text-glyvex-muted font-normal">{t("vitals.inProgress")}</span>
@@ -1729,7 +1741,11 @@ function ExternalEngineCard({ preset }) {
   const { t } = useTranslation();
   const [host, setHost] = useLocalStorage("glyvex.launch.ext.host", "127.0.0.1");
   const [port, setPort] = useLocalStorage("glyvex.launch.ext.port", 11434);
-  const [apiKey, setApiKey] = useLocalStorage("glyvex.launch.ext.key", "");
+  // SEC2-07: la api_key del motor externo ya NO se persiste en localStorage
+  // (era la unica clave de API en claro del storage): vive solo en memoria por
+  // sesion. El removeItem borra el valor legacy que quedo de versiones anteriores.
+  const [apiKey, setApiKey] = useState("");
+  useEffect(() => { localStorage.removeItem("glyvex.launch.ext.key"); }, []);
   const [proc, setProc] = useState(null);
   const [models, setModels] = useState([]);
   const [chosenModel, setChosenModel] = useState("");
@@ -1850,7 +1866,7 @@ function ExternalEngineCard({ preset }) {
           </Field>
           <Field label={t("launcher.extPort")}><input type="number" className={inputClasses} value={port} onChange={(e) => setPort(Number(e.target.value))} /></Field>
           <Field label={t("launcher.apiKeyLabel")} hint={t("launcher.extApiKeyHint")}>
-            <input className={inputClasses} value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={t("launcher.apiKeyPlaceholder")} />
+            <input className={inputClasses} type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={t("launcher.apiKeyPlaceholder")} />
           </Field>
         </div>
 
@@ -2897,8 +2913,8 @@ export default function Launcher() {
           )}
         </div>
         <div className="flex gap-1 bg-glyvex-card border border-glyvex-border-soft rounded-md p-1">
-          <button type="button" onClick={() => setViewMode("group")} className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs ${viewMode === "group" ? "bg-glyvex-accent text-white" : "text-glyvex-muted hover:text-glyvex-text"}`}><LayoutGrid size={13} /> Group</button>
-          <button type="button" onClick={() => setViewMode("list")} className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs ${viewMode === "list" ? "bg-glyvex-accent text-white" : "text-glyvex-muted hover:text-glyvex-text"}`}><ListIcon size={13} /> List</button>
+          <button type="button" onClick={() => setViewMode("group")} className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs ${viewMode === "group" ? "bg-glyvex-accent text-white" : "text-glyvex-muted hover:text-glyvex-text"}`}><LayoutGrid size={13} /> {t("launcher.viewGroup")}</button>
+          <button type="button" onClick={() => setViewMode("list")} className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs ${viewMode === "list" ? "bg-glyvex-accent text-white" : "text-glyvex-muted hover:text-glyvex-text"}`}><ListIcon size={13} /> {t("launcher.viewList")}</button>
         </div>
       </div>
 
@@ -3042,7 +3058,7 @@ export default function Launcher() {
                 {showCommand ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               </button>
               {isProcessActive && (
-                <button type="button" onClick={handleRestart} className="flex items-center gap-2 px-3 py-2 rounded-md text-sm border border-glyvex-border-soft text-glyvex-bg-muted hover:text-glyvex-text hover:bg-glyvex-card"><RotateCw size={16} />Restart</button>
+                <button type="button" onClick={handleRestart} className="flex items-center gap-2 px-3 py-2 rounded-md text-sm border border-glyvex-border-soft text-glyvex-bg-muted hover:text-glyvex-text hover:bg-glyvex-card"><RotateCw size={16} />{t("launcher.restart")}</button>
               )}
               {isProcessActive ? (
                 <button type="button" onClick={handleStop} className="flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium bg-red-600 text-white hover:bg-red-500"><Square size={16} />STOP</button>
@@ -3316,7 +3332,8 @@ export default function Launcher() {
                           </div>
                         </Field>
                         <Field label="n_draft" hint={t("launcher.nDraftHint")} flagHelp={probeHelp("--spec-draft-n-max")}>
-                          <input type="number" className={inputClasses} value={launchConfig.n_draft} onChange={(e) => updateConfig({ n_draft: Number(e.target.value) })} />
+                          <input type="number" min="1" step="1" className={inputClasses} value={launchConfig.n_draft ?? ""} placeholder="auto"
+                            onChange={(e) => updateConfig({ n_draft: e.target.value === "" ? null : Number(e.target.value) })} />
                         </Field>
                       </div>
                       {specWarnKey && (
@@ -3564,7 +3581,7 @@ export default function Launcher() {
                       {t("launcher.kvParallelWarning", { n: launchConfig.n_parallel })}
                     </p>
                   )}
-                  <Field label={t("launcher.apiKeyLabel")}><input className={inputClasses} value={launchConfig.api_key} onChange={(e) => updateConfig({ api_key: e.target.value })} placeholder={t("launcher.apiKeyPlaceholder")} /></Field>
+                  <Field label={t("launcher.apiKeyLabel")}><input className={inputClasses} type="password" autoComplete="off" value={launchConfig.api_key} onChange={(e) => updateConfig({ api_key: e.target.value })} placeholder={t("launcher.apiKeyPlaceholder")} /></Field>
                 </Panel>
 
                 <Panel icon={Waves} title={t("launcher.advRopeGroup")}>
@@ -3688,6 +3705,31 @@ export default function Launcher() {
                     <select className={selectClasses} value={launchConfig.lazy_mode} onChange={(e) => updateConfig({ lazy_mode: e.target.value })}>
                       {["auto", "on", "off"].map((m) => <option key={m} value={m}>{m}</option>)}
                     </select>
+                  </Field>
+                  {/* EXP-UI: canal libre para flags que la Suite no modela (--ple /
+                      tablas engram alternativas, --override-tensor, etc.). La UI solo
+                      compone la lista de tokens; la validación (solo long-flags,
+                      máx. 20, flags reservados) la hace el backend al lanzar y
+                      devuelve 422 con el motivo. */}
+                  <Field
+                    label={t("launcher.experimentalArgsLabel")}
+                    hint={t("launcher.experimentalArgsHint")}
+                    flagHelp={probeHelp("--ple")}
+                  >
+                    <textarea
+                      className={
+                        "w-full bg-glyvex-veil-disabled border border-glyvex-border-soft rounded-md px-3 py-2 text-[11px] leading-relaxed " +
+                        "text-glyvex-text font-mono placeholder:text-glyvex-muted/60 focus:outline-none " +
+                        "focus:ring-2 focus:ring-glyvex-accent/60"
+                      }
+                      rows={2}
+                      spellCheck={false}
+                      placeholder="--ple <tabla-engram.gguf_file> --override-tensor <tensor>=CPU"
+                      value={(launchConfig.extra_args || []).join(" ")}
+                      onChange={(e) => updateConfig({
+                        extra_args: e.target.value.trim() ? e.target.value.trim().split(/\s+/) : [],
+                      })}
+                    />
                   </Field>
                 </Panel>
               </>

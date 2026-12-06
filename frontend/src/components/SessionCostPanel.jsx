@@ -36,7 +36,9 @@ export default function SessionCostPanel() {
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);
-    const id = setInterval(() => load(), POLL_MS);
+    // SEC2-19: el poll periódico usa el mismo signal: al desmontar, los fetch
+    // que están en vuelo se abortan en vez de correr hasta el final.
+    const id = setInterval(() => load(controller.signal), POLL_MS);
     return () => { controller.abort(); clearInterval(id); };
   }, [load]);
 

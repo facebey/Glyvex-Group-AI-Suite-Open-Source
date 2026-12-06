@@ -476,8 +476,14 @@ async def _process_one(
     image_tokens: int,
 ) -> dict[str, Any]:
     filename = Path(upload.filename or "archivo").name
-    raw = await upload.read()
-    size = len(raw)
+    # SEC2-08: el límite se aplica ANTES de tener el body completo en RAM. Con
+    # Content-Length conocido (UploadFile.size) el rechazo es directo y ni se
+    # lee el body; sin header, la lectura topada (max+1) basta para saber que
+    # excede sin cargar el archivo entero en memoria.
+    declared = getattr(upload, "size", None)
+    oversize_by_header = declared is not None and declared > max_file_bytes
+    raw = b"" if oversize_by_header else await upload.read(max_file_bytes + 1)
+    size = declared if oversize_by_header else len(raw)
     mime = _guess_mime(filename, upload.content_type)
 
     base: dict[str, Any] = {
@@ -497,14 +503,15 @@ async def _process_one(
         return {**base, "status": "error", "error": "El archivo está vacío."}
 
     if size > max_file_bytes:
-        return {
-            **base,
-            "status": "error",
-            "error": (
+        if declared is not None:
+            error = (
                 f"Pesa {_human_size(size)} y el límite es "
                 f"{_human_size(max_file_bytes)}."
-            ),
-        }
+            )
+        else:
+            # Body recortado: el peso real no se conoce, se informa el límite.
+            error = f"Supera el límite de {_human_size(max_file_bytes)}."
+        return {**base, "status": "error", "error": error}
 
     if _is_image(filename, mime):
         # La imagen se guarda SIEMPRE, tenga o no visión el modelo activo.

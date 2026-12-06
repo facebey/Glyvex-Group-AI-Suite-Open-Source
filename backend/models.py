@@ -1809,6 +1809,15 @@ def build_groups(entries: list[ModelEntry]) -> list[ModelGroup]:
     eagle3 NO se auto-clasifica a propósito: sus archivos usan formatos muy
     variados (a menudo .safetensors no-GGUF) → el modo draft-eagle3 funciona
     con path manual elegido por el usuario.
+
+    Herencia de visión (layout HF moderno, Qwen4 y similares): el encoder vive
+    en la raíz del repo y las cuantizaciones en subcarpetas. Una carpeta con
+    bases pero sin mmproj propio hereda el de su padre directo — un único
+    nivel hacia arriba, para no capturar encoders sueltos de una librería
+    compartida. Es exactamente lo que hace el runtime al cargar: encuentra el
+    sidecar por la estructura de carpetas. Si el padre queda así sin nada
+    propio que componer (era solo su encoder), su tarjeta fantasma de visión
+    deja de crearse.
     """
     by_folder: dict[str, list[ModelEntry]] = {}
     for entry in entries:
@@ -1822,9 +1831,8 @@ def build_groups(entries: list[ModelEntry]) -> list[ModelGroup]:
         folder = entry_path.parent
         by_folder.setdefault(str(folder), []).append(entry)
 
-    groups: list[ModelGroup] = []
+    classified: dict[str, tuple[list[ModelEntry], list[ModelEntry], list[ModelEntry], list[ModelEntry]]] = {}
     for folder_str, items in by_folder.items():
-        folder = Path(folder_str)
         base_models, mtp_models, draft_models, mmproj_models = [], [], [], []
         for item in items:
             lowered = item.filename.lower()
@@ -1846,15 +1854,34 @@ def build_groups(entries: list[ModelEntry]) -> list[ModelGroup]:
                 # Familia DFlash (LL-4 U2): sidecars dflash-*.gguf, oficialmente
                 # publicados en HF como Zypho/DFlash-* y similares.
                 draft_models.append(item)
-            elif "mmproj" in lowered:
-                mmproj_models.append(item)
             else:
                 base_models.append(item)
+        classified[folder_str] = (base_models, mtp_models, draft_models, mmproj_models)
 
+    # Herencia de visión del layout HF (ver docstring): solo hereda una carpeta
+    # con bases y sin mmproj propio, subiendo exactamente un nivel.
+    inherited: dict[str, list[ModelEntry]] = {}
+    for folder_str, (base_models, _, _, mmproj_models) in classified.items():
+        if not base_models or mmproj_models:
+            continue
+        parent_mmproj = classified.get(str(Path(folder_str).parent), ((), (), (), ()))[3]
+        if parent_mmproj:
+            inherited[folder_str] = list(parent_mmproj)
+    claimed_parents = {str(Path(f).parent) for f in inherited}
+
+    groups: list[ModelGroup] = []
+    for folder_str, (base_models, mtp_models, draft_models, mmproj_models) in classified.items():
+        folder = Path(folder_str)
+        mmproj_models = mmproj_models or inherited.get(folder_str, [])
         if not (base_models or mtp_models or draft_models or mmproj_models):
             # Carpeta con solo modelos de imagen: no hay nada que componer para
             # un launch, así que no se crea grupo vacío (esos modelos se ven en
             # la vista de lista con su marca).
+            continue
+        if not (base_models or mtp_models or draft_models) and folder_str in claimed_parents:
+            # Raíz de repo HF cuyo único archivo de modelo es el encoder: ya fue
+            # heredado por una subcarpeta de cuantizaciones, no tiene sentido
+            # mostrar además una tarjeta de solo-visión.
             continue
         groups.append(
             ModelGroup(

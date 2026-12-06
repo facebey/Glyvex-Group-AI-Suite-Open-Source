@@ -338,7 +338,13 @@ function ChunkReloadError() {
   // detección stale-chunk nunca se activaba y todo error se mostraba como
   // "Actualizando la aplicación…".
   const routeError = useRouteError();
-  const error = new Error(String(routeError?.message ?? routeError?.data ?? routeError ?? ""));
+  // SEC2-18: el Error se construye UNA vez por error de ruta (useMemo). Al
+  // recrearlo en cada render, useEffect([error]) volvía a ejecutarse: un
+  // re-render dentro de los 1500 ms cancelaba el timer (cleanup) y la corrida
+  // siguiente caía en el guard de 30 s → manual=true, o sea el auto-reload por
+  // stale-chunk quedaba desactivado en silencio.
+  const message = String(routeError?.message ?? routeError?.data ?? routeError ?? "");
+  const error = useMemo(() => new Error(message), [message]);
   const [manual, setManual] = useState(false);
   useEffect(() => {
     if (!isStaleChunkError(error)) return;

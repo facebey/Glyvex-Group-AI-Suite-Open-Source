@@ -10,11 +10,13 @@ tests de red real contra un fake server y sha256 inválido son de RT-7.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import zipfile
 
 import runtime as runtime_module
+import runtime_api as runtime_api_module
 from helpers import drain_sse
 
 
@@ -430,3 +432,37 @@ async def test_download_falls_back_to_saved_accel_choice(client, monkeypatch):
         assert parsed[-1]["type"] == "done"
     finally:
         await client.post("/api/config/reset")
+
+
+async def test_download_sse_cancela_el_task_si_el_cliente_corta(monkeypatch):
+    """SEC2-09: si el cliente abandona el stream, el task de descarga debe
+    cancelarse. Sin el finally del generador la descarga queda corriendo en
+    background sin nadie que la observe (tarea zombie)."""
+    _force_windows(monkeypatch)
+    monkeypatch.setattr(runtime_module, "BASE_SOURCES", _fake_base_source())
+    monkeypatch.setattr(runtime_module, "detect_gpu", lambda: "cpu")
+
+    cancelled = asyncio.Event()
+
+    async def fake_download(on_progress=None, keep_previous=False, accel_choice=None):
+        on_progress(10.0, "bajando")
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    monkeypatch.setattr(runtime_module, "download_runtime", fake_download)
+
+    # Se ejercita el generador del endpoint directamente: es lo que Starlette
+    # cierra (GeneratorExit) cuando el cliente corta la conexion.
+    response = await runtime_api_module.download()
+    stream = response.body_iterator
+    first = await stream.__anext__()
+    assert '"type": "progress"' in first
+
+    await stream.aclose()
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    assert cancelled.is_set(), "el task de descarga quedo zombie al cortar el stream"

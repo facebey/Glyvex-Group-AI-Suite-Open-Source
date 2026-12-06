@@ -29,6 +29,22 @@ const SAMPLING_FIELDS = [
 const SAMPLING_KEYS = SAMPLING_FIELDS.map((f) => f.key);
 const EMPTY_SAMPLING = Object.fromEntries(SAMPLING_KEYS.map((k) => [k, ""]));
 
+// SEC2-20: topes de los campos numéricos del formulario. min/max en el <input>
+// solo orientan la UI; el clamp en onChange es lo que evita que un "-5" tipeado
+// llegue al estado y se envíe a la API (temperature negativa, timeout 0, ...).
+const NUM_FIELDS = {
+  temperature: { min: 0, max: 2, step: "0.1" },
+  maxTokens: { min: 1, max: 32768, step: "1" },
+  repetitions: { min: 1, max: 20, step: "1" },
+  timeoutS: { min: 1, max: 600, step: "1" },
+};
+
+function clampNum(value, { min, max }) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return min;
+  return Math.min(max, Math.max(min, n));
+}
+
 const inputClasses =
   "w-full bg-glyvex-veil-disabled border border-glyvex-border-soft rounded-md px-3 py-2 text-sm " +
   "text-glyvex-text placeholder:text-glyvex-muted/60 focus:outline-none " +
@@ -497,9 +513,19 @@ export default function Benchmark() {
   function exportCsv() { if (!finishedRun) return; downloadBlob(resultsToCsv(finishedRun.results), `benchmark-${finishedRun.run_id}.csv`, "text/csv"); }
   async function exportHtml() {
     if (!finishedRun) return;
-    const res = await fetch(`/api/benchmark/history/${finishedRun.run_id}/report`);
-    const html = await res.text();
-    downloadBlob(html, `benchmark-${finishedRun.run_id}.html`, "text/html");
+    // Verificar res.ok antes de descargar: sin esto, el cuerpo de error del
+    // backend se guardaba como .html. El catch sigue el patrón de handleCancel.
+    try {
+      const res = await fetch(`/api/benchmark/history/${finishedRun.run_id}/report`);
+      if (!res.ok) {
+        setRunError(t("benchmark.errors.exportHtmlFailed", { status: res.status }));
+        return;
+      }
+      const html = await res.text();
+      downloadBlob(html, `benchmark-${finishedRun.run_id}.html`, "text/html");
+    } catch {
+      setRunError(t("benchmark.errors.exportHtmlNoResponse"));
+    }
   }
 
   const barData = useMemo(() => (finishedRun?.results || []).map((r) => ({ name: r.prompt_id, tps: r.metrics?.tps ?? 0 })), [finishedRun]);
@@ -634,10 +660,10 @@ export default function Benchmark() {
         {advancedMode ? (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              <label className="block"><span className="block text-xs text-glyvex-muted mb-1">Temperature</span><input type="number" step="0.1" className={inputClasses} value={temperature} onChange={(e) => setTemperature(Number(e.target.value))} /></label>
-              <label className="block"><span className="block text-xs text-glyvex-muted mb-1">Max tokens</span><input type="number" className={inputClasses} value={maxTokens} onChange={(e) => setMaxTokens(Number(e.target.value))} /></label>
-              <label className="block"><span className="block text-xs text-glyvex-muted mb-1">{t("benchmark.repetitions")}</span><input type="number" min={1} className={inputClasses} value={repetitions} onChange={(e) => setRepetitions(Number(e.target.value))} /></label>
-              <label className="block"><span className="block text-xs text-glyvex-muted mb-1">Timeout (s)</span><input type="number" className={inputClasses} value={timeoutS} onChange={(e) => setTimeoutS(Number(e.target.value))} /></label>
+              <label className="block"><span className="block text-xs text-glyvex-muted mb-1">{t("benchmark.advTemperature")}</span><input type="number" step={NUM_FIELDS.temperature.step} min={NUM_FIELDS.temperature.min} max={NUM_FIELDS.temperature.max} className={inputClasses} value={temperature} onChange={(e) => setTemperature(clampNum(e.target.value, NUM_FIELDS.temperature))} /></label>
+              <label className="block"><span className="block text-xs text-glyvex-muted mb-1">{t("benchmark.advMaxTokens")}</span><input type="number" step={NUM_FIELDS.maxTokens.step} min={NUM_FIELDS.maxTokens.min} max={NUM_FIELDS.maxTokens.max} className={inputClasses} value={maxTokens} onChange={(e) => setMaxTokens(clampNum(e.target.value, NUM_FIELDS.maxTokens))} /></label>
+              <label className="block"><span className="block text-xs text-glyvex-muted mb-1">{t("benchmark.repetitions")}</span><input type="number" step={NUM_FIELDS.repetitions.step} min={NUM_FIELDS.repetitions.min} max={NUM_FIELDS.repetitions.max} className={inputClasses} value={repetitions} onChange={(e) => setRepetitions(clampNum(e.target.value, NUM_FIELDS.repetitions))} /></label>
+              <label className="block"><span className="block text-xs text-glyvex-muted mb-1">{t("benchmark.advTimeout")}</span><input type="number" step={NUM_FIELDS.timeoutS.step} min={NUM_FIELDS.timeoutS.min} max={NUM_FIELDS.timeoutS.max} className={inputClasses} value={timeoutS} onChange={(e) => setTimeoutS(clampNum(e.target.value, NUM_FIELDS.timeoutS))} /></label>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
               {SAMPLING_FIELDS.map((f) => (
@@ -733,10 +759,10 @@ export default function Benchmark() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-glyvex-card text-left text-glyvex-muted">
-                  <th className="px-3 py-2 font-medium">Set</th><th className="px-3 py-2 font-medium">Prompt</th><th className="px-3 py-2 font-medium">OK</th>
+                  <th className="px-3 py-2 font-medium">{t("benchmark.table.set")}</th><th className="px-3 py-2 font-medium">{t("benchmark.table.prompt")}</th><th className="px-3 py-2 font-medium">OK</th>
                   <th className="px-3 py-2 font-medium">t/s</th><th className="px-3 py-2 font-medium">TTFT</th><th className="px-3 py-2 font-medium">Tokens</th>
-                  <th className="px-3 py-2 font-medium">Keywords</th><th className="px-3 py-2 font-medium">Score KW</th>
-                  <th className="px-3 py-2 font-medium">Score Judge</th><th className="px-3 py-2 font-medium">{t("benchmark.table.reasoning")}</th>
+                  <th className="px-3 py-2 font-medium">{t("benchmark.table.keywords")}</th><th className="px-3 py-2 font-medium">{t("benchmark.table.scoreKw")}</th>
+                  <th className="px-3 py-2 font-medium">{t("benchmark.table.scoreJudge")}</th><th className="px-3 py-2 font-medium">{t("benchmark.table.reasoning")}</th>
                 </tr>
               </thead>
               <tbody>

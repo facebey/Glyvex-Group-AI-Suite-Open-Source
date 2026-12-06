@@ -111,6 +111,57 @@ async def test_detects_mmproj(client, sample_model_dir):
     assert "mmproj" in Path(base["mmproj_path"]).name.lower()
 
 
+async def test_group_inherits_mmproj_from_hf_repo_root(client, tmp_path):
+    # Layout medido en unsloth/Qwen4-35B-A3B-GGUF: el encoder de visión vive en
+    # la raíz del repo y las cuantizaciones en subcarpetas (UD-*/). El grupo de
+    # la quant hereda el encoder de la raíz, como lo encuentra el runtime al
+    # cargar, y la raíz deja de generar una tarjeta fantasma de solo-visión.
+    repo = tmp_path / "Qwen4-35B-A3B-GGUF"
+    quant = repo / "UD-IQ4_XS"
+    quant.mkdir(parents=True)
+    (repo / "README.md").write_text("# Qwen4", encoding="utf-8")
+    write_gguf(repo / "mmproj-BF16.gguf", arch="clip")
+    write_gguf(quant / "Qwen4-35B-A3B-UD-IQ4_XS.gguf", arch="qwen4",
+               chat_template="{% for message in messages %}{{ message['content'] }}{% endfor %}")
+
+    await scan_and_wait(client, model_dirs=[str(tmp_path)])
+    groups = (await client.get("/api/models/groups")).json()
+    assert len(groups) == 1
+    g = groups[0]
+    assert [m["filename"] for m in g["base_models"]] == ["Qwen4-35B-A3B-UD-IQ4_XS.gguf"]
+    assert [m["filename"] for m in g["mmproj_models"]] == ["mmproj-BF16.gguf"]
+    # La ruta heredada apunta a la ÚNICA copia, en la raíz del repo.
+    assert Path(g["mmproj_models"][0]["path"]) == (repo / "mmproj-BF16.gguf").resolve()
+
+
+async def test_mmproj_inheritance_prefers_own_and_stops_at_one_level(client, tmp_path):
+    # Tres reglas de la herencia verificadas juntas:
+    # 1) una quant sin mmproj propio hereda el del padre (repo/UD-Q4);
+    # 2) una quant con mmproj propio usa el suyo y no suma el heredado
+    #    (repo/UD-Q8);
+    # 3) se sube UN solo nivel: models/deep tiene un encoder dos pisos más
+    #    arriba (la raíz del scan) y no lo hereda — sin fugas entre librerías.
+    repo = tmp_path / "repo"
+    deep = tmp_path / "models" / "deep"
+    deep.mkdir(parents=True)
+    (repo / "UD-Q4").mkdir(parents=True)
+    (repo / "UD-Q8").mkdir(parents=True)
+    ct = "{% for message in messages %}{{ message['content'] }}{% endfor %}"
+    write_gguf(repo / "mmproj-BF16.gguf", arch="clip")
+    write_gguf(repo / "UD-Q4" / "model-UD-Q4.gguf", arch="qwen4", chat_template=ct)
+    write_gguf(repo / "UD-Q8" / "mmproj-F16.gguf", arch="clip")
+    write_gguf(repo / "UD-Q8" / "model-UD-Q8.gguf", arch="qwen4", chat_template=ct)
+    write_gguf(deep / "other-7B-Q4_K_M.gguf", arch="llama", chat_template=ct)
+
+    await scan_and_wait(client, model_dirs=[str(tmp_path)])
+    groups = {g["name"]: g for g in (await client.get("/api/models/groups")).json()}
+    # "repo" no aparece: su único archivo de modelo era el encoder, ya reclamado.
+    assert set(groups) == {"UD-Q4", "UD-Q8", "deep"}
+    assert [m["filename"] for m in groups["UD-Q4"]["mmproj_models"]] == ["mmproj-BF16.gguf"]
+    assert [m["filename"] for m in groups["UD-Q8"]["mmproj_models"]] == ["mmproj-F16.gguf"]
+    assert groups["deep"]["mmproj_models"] == []
+
+
 async def test_removes_deleted_file(client, sample_model_dir):
     await client.post("/api/config", json={"model_dirs": [str(sample_model_dir)]})
     await scan_and_wait(client)

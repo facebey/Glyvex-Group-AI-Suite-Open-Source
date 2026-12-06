@@ -331,7 +331,8 @@ class LhmSidecar:
                 if response.status != 200:
                     return None
                 return json.loads(response.read().decode("utf-8"))
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 — sin sidecar vivo: el caller decide (spawn/adopt)
+            logger.debug("probe LHM %s falló: %s", url, exc)
             return None
 
     def _spawn(self) -> subprocess.Popen:

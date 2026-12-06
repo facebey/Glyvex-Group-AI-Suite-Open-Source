@@ -350,9 +350,9 @@ def test_extract_archive_dispatches_by_suffix(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------
 
 
-def test_select_base_source_official_b12359_verifiable(monkeypatch):
-    # Bump b12359: la fuente es la build oficial de la release (los archives
-    # propios "glyvex" eran específicos de b11009).
+def test_select_base_source_official_b13019_verifiable(monkeypatch):
+    # Bump b12359 -> b13019: la fuente sigue siendo la build oficial de la
+    # release (los archives propios "glyvex" eran específicos de b11009).
     _force_windows(monkeypatch)
     source = runtime_module._select_base_source()
     files = runtime_module._platform_files(source["files"])
@@ -360,7 +360,7 @@ def test_select_base_source_official_b12359_verifiable(monkeypatch):
     assert source["id"] == "official"
     assert len(files) == 1
     assert all(len(f["sha256"]) == 64 for f in files)
-    assert all("b12359" in f["url"] for f in files)
+    assert all("b13019" in f["url"] for f in files)
     assert all(f["url"].endswith(".zip") for f in files)
 
 
@@ -378,7 +378,7 @@ def test_select_accel_source_windows_default_cuda12(monkeypatch):
     assert source["cuda_major"] == 12
     assert all(len(f["sha256"]) == 64 for f in files)
     assert len(files) == 2
-    assert all("b12359" in f["url"] for f in files)
+    assert all("b13019" in f["url"] for f in files)
     assert all(f["url"].endswith(".zip") for f in files)
     assert all("cuda-12.4" in f["url"] for f in files)
 
@@ -543,7 +543,7 @@ def test_platform_files_selects_current_platform(monkeypatch):
         runtime_module._select_base_source()["files"]
     )
     assert [f["url"].rsplit("/", 1)[-1] for f in base_files] == [
-        "llama-b12359-bin-ubuntu-x64.tar.gz",
+        "llama-b13019-bin-ubuntu-x64.tar.gz",
     ]
     accel = runtime_module._select_accel_source("nvidia")
     # Sin NVML → safe default 12 → en Linux la primera fuente verificable
@@ -551,8 +551,8 @@ def test_platform_files_selects_current_platform(monkeypatch):
     assert accel["id"] == "official-cuda-12.8"
     accel_files = runtime_module._platform_files(accel["files"])
     assert [f["url"].rsplit("/", 1)[-1] for f in accel_files] == [
-        "llama-b12359-bin-ubuntu-cuda-12.8-x64.tar.gz",
-        "cudart-llama-b12359-bin-ubuntu-cuda-12.8-x64.tar.gz",
+        "llama-b13019-bin-ubuntu-cuda-12.8-x64.tar.gz",
+        "cudart-llama-b13019-bin-ubuntu-cuda-12.8-x64.tar.gz",
     ]
 
     _force_windows(monkeypatch)
@@ -560,7 +560,7 @@ def test_platform_files_selects_current_platform(monkeypatch):
         runtime_module._select_base_source()["files"]
     )
     assert [f["url"].rsplit("/", 1)[-1] for f in base_files] == [
-        "llama-b12359-bin-win-cpu-x64.zip",
+        "llama-b13019-bin-win-cpu-x64.zip",
     ]
     accel_files = runtime_module._platform_files(
         runtime_module._select_accel_source("nvidia")["files"]
@@ -592,25 +592,26 @@ def test_select_accel_source_amd_vulkan(monkeypatch):
     assert src["id"] == "official-vulkan"
     files = runtime_module._platform_files(src["files"])
     assert [f["url"].rsplit("/", 1)[-1] for f in files] == [
-        "llama-b12359-bin-win-vulkan-x64.zip",
+        "llama-b13019-bin-win-vulkan-x64.zip",
     ]
     assert all(f["sha256"] for f in files)
 
 
 def test_select_accel_source_amd_vulkan_linux(monkeypatch):
-    # Bump b12359: AMD en Linux pasa a tener paquete oficial ubuntu-vulkan
-    # (matriz §9.3 del análisis de bump). Validación en hardware real aún
-    # pendiente: el catálogo lo declara, los docs no lo anuncian hasta probarlo.
+    # Bump b12359: AMD en Linux pasó a tener paquete oficial ubuntu-vulkan
+    # (matriz §9.3 del análisis de bump), re-pineado en b13019. Validación en
+    # hardware real aún pendiente: el catálogo lo declara, los docs no lo
+    # anuncian hasta probarlo.
     _force_linux(monkeypatch)
     _force_cc(monkeypatch, None)
     src = runtime_module._select_accel_source("amd")
     assert src["id"] == "official-vulkan"
     files = runtime_module._platform_files(src["files"])
     assert [f["url"].rsplit("/", 1)[-1] for f in files] == [
-        "llama-b12359-bin-ubuntu-vulkan-x64.tar.gz",
+        "llama-b13019-bin-ubuntu-vulkan-x64.tar.gz",
     ]
     assert [f["sha256"] for f in files] == [
-        "19b60f00395a3f4954e46a5037695bc1d843404fc9d3124f82a612ecd8fbe9f0",
+        "6608880bec3d7405e69e3e4836568dde659ffc8b9f78b2445c13f3a97a1ce045",
     ]
 
 
@@ -625,10 +626,10 @@ def test_select_accel_source_amd_choice_rocm(monkeypatch):
     assert src["id"] == "official-rocm-10.0"
     files = runtime_module._platform_files(src["files"])
     assert [f["url"].rsplit("/", 1)[-1] for f in files] == [
-        "llama-b12359-bin-win-rocm-10.0-x64.zip",
+        "llama-b13019-bin-win-rocm-10.0-x64.zip",
     ]
     assert [f["sha256"] for f in files] == [
-        "d5021cebbd3bd50a7cab3b9f121a887e45df76c360ecfa927940aac3bb64a982",
+        "43578ab50b77aec4a4ff9eb26e3ba519d1406edaa18fde562574ec10c4664995",
     ]
 
 
@@ -640,10 +641,10 @@ def test_select_accel_source_amd_choice_rocm_linux(monkeypatch):
     assert src["id"] == "official-rocm-10.0"
     files = runtime_module._platform_files(src["files"])
     assert [f["url"].rsplit("/", 1)[-1] for f in files] == [
-        "llama-b12359-bin-ubuntu-rocm-10.0-x64.tar.gz",
+        "llama-b13019-bin-ubuntu-rocm-10.0-x64.tar.gz",
     ]
     assert [f["sha256"] for f in files] == [
-        "2d934c367e613ec67a5f78dffa450ee30bc3a6024f559b70c207896ee4bc9108",
+        "878f21bd5b4273f277d7249089b42e96236d2804089437d50281ae9b759544de",
     ]
 
 

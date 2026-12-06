@@ -492,7 +492,9 @@ async def transcribe(
         # motor local de antes en vez de explotar.
         engine = "whisper"
 
-    raw = await audio.read()
+    # SEC2-08: lectura topada (MAX+1 solo para detectar el excedente): un body
+    # gigante no se carga completo en RAM antes del chequeo de límite.
+    raw = await audio.read(MAX_AUDIO_BYTES + 1)
     if not raw:
         raise HTTPException(status_code=400, detail="El audio llegó vacío.")
     if len(raw) > MAX_AUDIO_BYTES:

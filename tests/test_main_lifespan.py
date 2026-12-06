@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 import agent_bridge
 import attachments as attachments_module
 import config as config_module
+import database as database_module
 import logsetup as logsetup_module
 import main as main_module
 import metrics as metrics_module
@@ -82,3 +83,20 @@ async def test_lifespan_registers_mcp_and_removes_on_shutdown(monkeypatch, tmp_p
     data = json.loads(opencode_path.read_text(encoding="utf-8"))
     assert "mcp" not in data
     agent_bridge._reset_for_tests()
+
+async def test_lifespan_dispone_el_engine_de_sqlite(monkeypatch, tmp_path):
+    """SEC2-13: el shutdown cierra el engine/pool de la DB; despues del cierre
+    database.get_engine() debe volver a crear uno (lazy) y el modulo queda sin
+    engine vivo."""
+    import database as database_module
+
+    monkeypatch.setattr(logsetup_module, "setup", lambda: tmp_path)
+    monkeypatch.setattr(metrics_module, "METRICS_DB_PATH", tmp_path / "metrics.db")
+    monkeypatch.setitem(config_module.config._data["mcp_server"], "enabled", False)
+
+    async with main_module.lifespan(main_module.app):
+        engine = database_module.get_engine()
+        assert engine is not None
+
+    assert database_module._engine is None
+    assert database_module._session_factory is None

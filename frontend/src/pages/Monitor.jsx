@@ -1743,8 +1743,8 @@ export default function Monitor() {
                     <th className="px-3 py-1.5 font-medium">{t("monitor.processes.colName")}</th>
                   <th className="px-3 py-1.5 font-medium">CPU %</th>
                   <th className="px-3 py-1.5 font-medium">RAM MB</th>
-                  <th className="px-3 py-1.5 font-medium">Threads</th>
-                  <th className="px-3 py-1.5 font-medium">Uptime</th>
+                  <th className="px-3 py-1.5 font-medium">{t("monitor.processes.colThreads")}</th>
+                  <th className="px-3 py-1.5 font-medium">{t("monitor.processes.colUptime")}</th>
                 </tr>
               </thead>
               <tbody>

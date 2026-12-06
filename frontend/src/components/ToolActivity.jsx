@@ -11,6 +11,22 @@ function hostOf(url) {
   }
 }
 
+/**
+ * SEC2-17: la URL de una fuente la produce la tool (o sea, en el fondo, el
+ * modelo). Antes de volver a ponerla en un <a> se valida el esquema: en modo
+ * navegador un href="javascript:..." ejecutaría código al click. En Tauri eso
+ * lo cubre la allowlist de plugin-shell, pero el guard es el mismo en ambos
+ * modos — si el esquema no es http(s) no se renderiza como enlace.
+ */
+export function safeHref(url) {
+  try {
+    const parsed = new URL(String(url));
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? String(url) : null;
+  } catch {
+    return null;
+  }
+}
+
 function iconFor(name) {
   return name === "fetch_url" ? Globe : Search;
 }
@@ -119,17 +135,27 @@ export default function ToolSummary({ activity }) {
                 )}
                 {(entry.sources || []).length > 0 && (
                   <ul className="pl-5 mt-1 space-y-0.5">
-                    {entry.sources.map((source) => (
-                      <li key={source.url} className="truncate">
-                        <ExternalLink
-                          href={source.url}
-                          className="text-glyvex-accent hover:underline"
-                          title={source.url}
-                        >
-                          {source.title || hostOf(source.url)}
-                        </ExternalLink>
-                      </li>
-                    ))}
+                    {entry.sources.map((source) => {
+                      const href = safeHref(source.url);
+                      const label = source.title || hostOf(source.url);
+                      return (
+                        <li key={source.url} className="truncate">
+                          {href ? (
+                            <ExternalLink
+                              href={href}
+                              className="text-glyvex-accent hover:underline"
+                              title={source.url}
+                            >
+                              {label}
+                            </ExternalLink>
+                          ) : (
+                            <span className="text-glyvex-bg-muted" title={source.url}>
+                              {label}
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>

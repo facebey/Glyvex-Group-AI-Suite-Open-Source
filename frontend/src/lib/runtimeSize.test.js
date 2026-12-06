@@ -42,23 +42,23 @@ describe("formatDeltaMb", () => {
 });
 
 describe("runtimeSizeMb", () => {
-  it("nvidia: base + CUDA (RT-10 fase A, tamaños b12359)", () => {
-    expect(runtimeSizeMb("nvidia")).toBe(701);
+  it("nvidia: base + CUDA (RT-10 fase A, tamaños b13019)", () => {
+    expect(runtimeSizeMb("nvidia")).toBe(755);
   });
 
   it("amd: base + Vulkan (RT-10 B1)", () => {
-    expect(runtimeSizeMb("amd")).toBe(60);
+    expect(runtimeSizeMb("amd")).toBe(61);
   });
 
   it("amd por elección (RT-10 B2): rocm paga el paquete ROCm; default sigue siendo vulkan", () => {
-    expect(runtimeSizeMb("amd", "rocm")).toBe(291);
-    expect(runtimeSizeMb("amd", "vulkan")).toBe(60);
-    expect(runtimeSizeMb("amd", null)).toBe(60);
-    expect(runtimeSizeMb("amd", "cuda")).toBe(60);
+    expect(runtimeSizeMb("amd", "rocm")).toBe(324);
+    expect(runtimeSizeMb("amd", "vulkan")).toBe(61);
+    expect(runtimeSizeMb("amd", null)).toBe(61);
+    expect(runtimeSizeMb("amd", "cuda")).toBe(61);
   });
 
   it("nvidia no tiene selector: la elección no cambia su tamaño", () => {
-    expect(runtimeSizeMb("nvidia", "rocm")).toBe(701);
+    expect(runtimeSizeMb("nvidia", "rocm")).toBe(755);
   });
 
   it("familias sin paquete y desconocidas → solo base (degradado a CPU)", () => {

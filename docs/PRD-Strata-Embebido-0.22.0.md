@@ -1,6 +1,6 @@
-# PRD — Strata Embebido (Glyvex-AI-Suite 0.20.0)
+# PRD — Strata Embebido (Glyvex-AI-Suite 0.22.0)
 
-**Estado:** v1 para revisión de Fabian
+**Estado:** v1 para revisión de Fabian. **Re-fechado 2026-12-05 con GO de Fabian:** el motor embebido y la remoción de los backends gestionados quedan alineados en el ciclo de motores 0.22.0 (era 0.20.0).
 **Fecha:** 2026-12-03
 **Fuente de diseño:** `Files/Docs/design/strata-backend.md` (boceto v1) + capa de gestión verificada en `backend/app/routers/engines.py` + A/B de motores del 2026-12-03 (evidencia en el server)
 **Decisiones que aplica:** D-19 (Strata como motor embebido), D-20 (Ollama/LM Studio a legacy), D-21 (legado de compatibilidad), D-22 (criterio de upgrade por A/B propio)
@@ -48,9 +48,9 @@ Integrar Strata Terminal Engine en la Suite como **motor embebido gestionado por
 - **W-9 Selector de motor** en Chat/Launcher: `llama.cpp Runtime | Strata` visibles; Ollama/LM Studio/servidores externos bajo "Avanzado" (ya decidido en G3).
 - **W-10 Badges e inventario**: badge `STRATA` en modelos soportados (criterio `supported` del boceto: GGUF + chatml + sm89+/AVX2); aviso "parches propios disponibles vía Runtime" donde aplique.
 
-## 5. Fuera de alcance (0.20.0)
+## 5. Fuera de alcance (0.22.0)
 
-- **Recompilar Strata con los parches propios e integrarlo embebido** → fase siguiente (0.21+). Depende de abrir el fork Strata en GitHub y del pipeline de builds del Mantenedor. *Este PRD se completa igual sin ello.*
+- **Recompilar Strata con los parches propios e integrarlo embebido** → fase siguiente (0.23+). Depende de abrir el fork Strata en GitHub y del pipeline de builds del Mantenedor. *Este PRD se completa igual sin ello.*
 - Editor/monitor de `strata-config.json` en la UI (se gestiona vía la config del motor).
 - Autoupdater silencioso (los engines se actualizan con GO explícito de Fabian).
 - Windows como plataforma de Strata embebido (binario oficial es Linux).
@@ -62,7 +62,7 @@ Integrar Strata Terminal Engine en la Suite como **motor embebido gestionado por
 - **Comunicación**: OpenAI-compatible, streaming SSE, tool calls (función y heredadas), abort por cierre de conexión, chatml, visión con sidecar `mmproj`. Ya verado en producción (11 casos + A/B de 24 medidas).
 - **Puertos**: motor embebido en rango propio (p. ej. base 11436+), nunca colisionando con el servidor de producción.
 
-## 7. Criterios de aceptación (gate de release 0.20.0)
+## 7. Criterios de aceptación (gate de release 0.22.0)
 
 1. Instalar engine Strata desde la UI en una máquina limpia, con verificación sha256.
 2. Chat y Benchmarks funcionando contra el motor embebido (paridad con los 11 casos ya verados contra external).
@@ -78,7 +78,7 @@ Integrar Strata Terminal Engine en la Suite como **motor embebido gestionado por
 | Riesgo | Mitigación |
 |---|---|
 | Engine descargado = vanilla (más lento que el propio) | Flag explícito en UI y Provisions; recomendación documentada: para rendimiento máximo, usar los parches vía Runtime |
-| Binario oficial solo Linux | Fase 0.20 Linux-only para Strata embebido; Windows usa llama.cpp (ya es el motor por defecto) |
+| Binario oficial solo Linux | Fase 0.22 Linux-only para Strata embebido; Windows usa llama.cpp (ya es el motor por defecto) |
 | El proyecto Strata upstream no tiene tests CI | Los tests de contrato son responsabilidad de la Suite (stub + E2E) |
 | Multi-GPU AMD (A/B abierto del boceto) | No bloqueante; la validación multi-GPU se hereda del plan existente (MV-1) |
 | Versiones nuevas cambian flags | Validación por versión contra `--help` antes de lanzar (patrón ya usado en el A/B) |
@@ -99,11 +99,11 @@ Integrar Strata Terminal Engine en la Suite como **motor embebido gestionado por
 | W9 | Tests unitarios + contrato stub + E2E offline | W1..W8 | 2–3 días |
 | W10 | Docs (README/docs ×2 idiomas, sitio) | W1..W8 | 1 día |
 
-**Estimación total: ~15–17 días de trabajo** (2–3 semanas de desarrollo en ritmos actuales, encaja en el ciclo 0.18 → 0.19 → 0.20).
+**Estimación total: ~15–17 días de trabajo** (2–3 semanas de desarrollo en ritmos actuales, encaja en el ciclo 0.21 → 0.22).
 
 Rama sugerida: `feature/strata-embebido` desde `main`, por Work Unit.
 
 ## 10. Fuera del PRD pero encadenado (no bloqueante)
 
 - Automation de vigilancia de releases Strata (activo: primer run 07-dic 10:00): solo importa si toca engine Qwen/Linux/sm_86; el criterio de upgrade es el del A/B propio (D-22).
-- Abrir el fork Strata en GitHub + pipeline de builds propios → puerta a la fase 0.21+ (Strata con parches embebido).
+- Abrir el fork Strata en GitHub + pipeline de builds propios → puerta a la fase 0.23+ (Strata con parches embebido).

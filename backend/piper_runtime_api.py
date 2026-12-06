@@ -31,7 +31,9 @@ def _sse(payload: dict) -> str:
 
 @router.get("/status")
 async def status() -> dict:
-    return piper_runtime.piper_runtime_status()
+    # piper_runtime_status importa piper/onnxruntime y stat de voces: worker
+    # (asyncio.to_thread), mismo criterio que kokoro_runtime_api.
+    return await asyncio.to_thread(piper_runtime.piper_runtime_status)
 
 
 @router.get("/voices")
@@ -65,12 +67,18 @@ async def voice_download(name: str) -> StreamingResponse:
     task = asyncio.create_task(runner())
 
     async def event_stream():
-        while True:
-            event = await queue.get()
-            yield _sse(event)
-            if event["type"] in ("done", "error"):
-                break
-        await task
+        try:
+            while True:
+                event = await queue.get()
+                yield _sse(event)
+                if event["type"] in ("done", "error"):
+                    break
+            await task
+        finally:
+            # SEC2-09: cancelar el task si el cliente corta la conexión (ver
+            # runtime_api.py — mismo guard en todos los runners SSE de descarga).
+            if not task.done():
+                task.cancel()
 
     return StreamingResponse(
         event_stream(),

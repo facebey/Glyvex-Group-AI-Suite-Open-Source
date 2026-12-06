@@ -250,6 +250,71 @@ async def test_run_accepts_external_api_key(client, mock_llama_server, custom_pr
     assert final["config"]["api_key"] == "sk-externo"
 
 
+async def test_api_key_no_se_persiste_en_json_ni_db(client, mock_llama_server, custom_prompt_set):
+    """SEC2-04: la api_key se usa durante el run pero no queda en claro ni en
+    el JSON de data/benchmarks ni en la columna config de la DB."""
+    from database import BenchmarkRunRow, get_session
+
+    final = await _run_and_wait_completed(
+        client, [custom_prompt_set], endpoint=mock_llama_server, api_key="sk-externo"
+    )
+
+    on_disk = json.loads(
+        (benchmark_module.RUNS_DIR / f"{final['run_id']}.json").read_text(encoding="utf-8")
+    )
+    assert on_disk["config"]["api_key"] == ""
+    assert "sk-externo" not in json.dumps(on_disk)
+
+    async with get_session() as session:
+        row = await session.get(BenchmarkRunRow, final["run_id"])
+        assert row is not None
+        assert "sk-externo" not in (row.config or "")
+        # El config sigue servido para lo que se relee (_loads_config_*): sin key.
+        assert json.loads(row.config)["api_key"] == ""
+
+
+async def test_run_releido_desde_disco_no_devuelve_api_key(client, mock_llama_server, custom_prompt_set):
+    """Simula un reinicio del backend: el run ya no está en la memoria del
+    manager y GET /run lo reconstruye desde el JSON con la key vacía."""
+    final = await _run_and_wait_completed(
+        client, [custom_prompt_set], endpoint=mock_llama_server, api_key="sk-externo"
+    )
+    benchmark_module.manager._runs.pop(final["run_id"], None)
+
+    again = (await client.get(f"/api/benchmark/run/{final['run_id']}")).json()
+    assert again["run_id"] == final["run_id"]
+    assert again["config"]["api_key"] == ""
+    assert "sk-externo" not in json.dumps(again)
+
+
+async def test_json_legado_con_api_key_se_redacta_al_servir(client):
+    """Los JSON escritos antes de la redaction pueden tener la key en claro:
+    load_from_disk nunca la devuelve en GET /history/{run_id}."""
+    run_id = "legado-sec204"
+    payload = {
+        "run_id": run_id,
+        "started_at": "2026-12-01T00:00:00+00:00",
+        "finished_at": "2026-12-01T00:05:00+00:00",
+        "status": "completed",
+        "config": {
+            "endpoint": "http://127.0.0.1:18080",
+            "api_key": "sk-vieja-en-claro",
+            "model_name": "m",
+            "sets": ["coder"],
+        },
+        "results": [],
+        "summary": None,
+    }
+    benchmark_module.RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    (benchmark_module.RUNS_DIR / f"{run_id}.json").write_text(
+        json.dumps(payload), encoding="utf-8"
+    )
+
+    res = await client.get(f"/api/benchmark/history/{run_id}")
+    assert res.status_code == 200
+    assert res.json()["config"]["api_key"] == ""
+
+
 async def test_run_forwards_sampling_params(client, mock_llama_server, custom_prompt_set):
     """K2.b: el sampling del modo avanzado llega al body del endpoint; si no se
     configura, el payload no lo incluye (el endpoint conserva sus defaults)."""
@@ -504,3 +569,56 @@ async def test_history_includes_prompts(client, mock_llama_server, custom_prompt
     history = (await client.get("/api/benchmark/history")).json()
     entry2 = next(e for e in history if e["run_id"] == sin_filtro["run_id"])
     assert entry2["prompts"] is None
+
+# --------------------------------------------------------------------------
+# SEC2-02/03 — guard de path traversal en ids (run_id / PromptSet.id)
+# --------------------------------------------------------------------------
+
+_SET_PAYLOAD_BASE = {
+    'name': 'Set de test',
+    'description': 'set para tests de validacion de id',
+    'prompts': [
+        {'id': 'p1', 'title': 't', 'prompt': 'p', 'category': 'test'},
+    ],
+}
+
+
+async def test_post_set_rejects_traversal_id(client):
+    res = await client.post('/api/benchmark/sets', json={**_SET_PAYLOAD_BASE, 'id': '..evil'})
+    assert res.status_code == 422
+    res = await client.post('/api/benchmark/sets', json={**_SET_PAYLOAD_BASE, 'id': '..\\\\evil'})
+    assert res.status_code == 422
+    res = await client.post('/api/benchmark/sets', json={**_SET_PAYLOAD_BASE, 'id': 'a/b'})
+    assert res.status_code == 422
+
+
+async def test_post_set_rejects_overlong_id(client):
+    res = await client.post('/api/benchmark/sets', json={**_SET_PAYLOAD_BASE, 'id': 'a' * 65})
+    assert res.status_code == 422
+
+
+async def test_post_set_accepts_valid_id_inside_directory(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(benchmark_module.prompt_sets, 'directory', tmp_path / 'sets')
+    res = await client.post('/api/benchmark/sets', json={**_SET_PAYLOAD_BASE, 'id': 'safe_id-1'})
+    assert res.status_code == 200
+    # El archivo queda SIEMPRE dentro del directorio de sets.
+    assert (tmp_path / 'sets' / 'safe_id-1.json').exists()
+
+
+async def test_delete_run_rejects_backslash_traversal(client):
+    # Sin guard, DELETE /run/..\stray borraria <data>/stray.json (fuera de RUNS_DIR).
+    stray = benchmark_module.RUNS_DIR.parent / 'stray.json'
+    stray.write_text('{}', encoding='utf-8')
+    res = await client.delete('/api/benchmark/run/..%5Cstray')
+    assert res.status_code == 404
+    assert stray.exists()
+
+
+async def test_history_run_and_report_reject_traversal(client):
+    parent = benchmark_module.RUNS_DIR.parent
+    (parent / 'stray.html').write_text('<html>MARCADO</html>', encoding='utf-8')
+    res = await client.get('/api/benchmark/history/..%5Cstray')
+    assert res.status_code == 404
+    res = await client.get('/api/benchmark/history/..%5Cstray/report')
+    assert res.status_code == 404
+    assert 'MARCADO' not in res.text

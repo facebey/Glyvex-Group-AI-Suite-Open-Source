@@ -19,7 +19,6 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timezone
-from pathlib import Path
 from paths import BUNDLE_DIR, DATA_DIR
 from typing import Any
 
@@ -652,7 +651,9 @@ async def _migrate_existing_runs() -> None:
                     model_name=cfg.get("model_name"),
                     endpoint=cfg.get("endpoint"),
                     sets=_dumps(_as_list(cfg.get("sets"))),
-                    config=_dumps(cfg),
+                    # SEC2-04: al migrar runs viejos la api_key del JSON no pasa
+                    # a la DB (mismo criterio que _config_for_disk en benchmark).
+                    config=_dumps({**cfg, "api_key": ""}),
                     status=payload.get("status"),
                 ))
                 for index, item in enumerate(_as_list(payload.get("results"))):

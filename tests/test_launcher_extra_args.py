@@ -105,6 +105,20 @@ def test_extra_args_rechaza_los_reserved_de_la_app(reserved):
         _cfg_with_extra([reserved])
 
 
+@pytest.mark.parametrize("reserved", sorted(launcher_module.EXPERIMENTAL_FORBIDDEN_FLAGS))
+def test_extra_args_rechaza_reserved_en_forma_igual(reserved):
+    # R-1 (re-check SEC-2): --flag=valor es el mismo flag que --flag y los
+    # extras se emiten al final (last-wins) — la lista debe pisar también esa
+    # forma, si no --port=9999 o --api-key=X romperían logs/Monitor/chat.
+    with pytest.raises(ValidationError, match="lo gestiona la Suite"):
+        _cfg_with_extra([f"{reserved}=1"])
+
+
+def test_extra_args_admite_forma_igual_en_flags_no_reserved():
+    cfg = _cfg_with_extra(["--seed=42", "--no-mmap"])
+    assert cfg.extra_args == ["--seed=42", "--no-mmap"]
+
+
 def test_extra_args_tope_20_tokens():
     veinte = [f"--flag-{i}" for i in range(20)]
     veinteyuno = veinte + ["--flag-extra"]

@@ -5,6 +5,138 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: semantic `X.Y.Z` (see README, "Versioning" section).
 
+## [0.19.0] - 2026-12-06
+
+### Added
+- **Experimental args in the Launcher UI (completes EXP-1)**: the Launcher's
+  Advanced section now has an experimental-args field feeding
+  `LaunchConfig.extra_args` (the channel documented under 0.18.0). Flags the
+  pinned build doesn't know are still dropped by the capability probe, never
+  a broken launch.
+
+### Changed
+- **Runtime: llama.cpp pin b12359 → b13019** (the v1.1.x line). Functional
+  motivation: the `qwen4` architecture (Qwen4-35B-A3B) entered llama.cpp's
+  core in b12969, and the MTP fixes of b13004/b13005 (#33778 improves draft
+  acceptance on Qwen4-35B-A3B) make that model servable from the embedded
+  runtime through `draft-mtp`. The range also brings a Vulkan out-of-bounds
+  fix (b13006), CUDA few-row MMQ for F8_E4M3 on Ampere/Ada (b13007), and a
+  Vulkan vision-encoder optimization for AMD RDNA3/4 (b13017). No
+  removals or renames among the flags the Suite emits (the five upstream
+  removals in the range — `--no-bias`, `--importance-pct`, `--save-state`,
+  `wce`, `parallel_compile` — were never emitted); asset names match the
+  previous catalog 1:1, every asset is re-pinned with its sha256, and the
+  download-size estimates match the new archives.
+
+### Fixed
+- **Backend request hygiene**: uploads (STT, attachments) enforce their size cap
+  while streaming the body instead of reading it fully into RAM first
+  (SEC2-08); SSE producers are cancelled when the client disconnects instead of
+  running as zombie tasks (SEC2-09); manual redirect chains no longer accept an
+  `http` downgrade from an `https` origin (SEC2-11); the database engine is now
+  disposed on shutdown (SEC2-13).
+- **Frontend robustness**: tool `source` urls are scheme-validated before
+  rendering as links (SEC2-17); the "new version available" reload prompt no
+  longer re-fires on every render (SEC2-18); polled panels abort their fetches
+  on unmount (SEC2-19); Benchmark numeric inputs clamp to their documented
+  ranges instead of relying on a 422 (SEC2-20).
+- **`--extra-args` preserves Windows paths**: the CLI split them with POSIX
+  rules, eating the backslashes of `C:\...` paths (draft models, `--ple`
+  tables). Now split with `posix=False`.
+- **Flag probe covers short-alias flags**: the `--help` parser missed 65
+  flags in b13001 documented only under a short alias (343/344 parsed now),
+  so flags like `--ple` are recognized and usable through the experimental
+  channel.
+- **Speculative draft length now defaults per mode** (measured on
+  Qwen4-35B-A3B UD-IQ4_XS, RTX 3090, llama.cpp b13001): `n_draft` no longer
+  defaults to 5 for every draft mode. With the embedded MTP head (a single
+  nextn layer) long drafts almost never verify: `n_draft=1` keeps ~96 t/s
+  (accept ~69%) while 5 falls to ~70 t/s (accept ~20%) and 3 to ~84.
+  `draft-mtp` now defaults to 1; the other draft modes keep 5. Explicit
+  values are untouched, the UI field accepts empty = per-mode default, and
+  its hint documents why.
+- **Runtime downloads no longer freeze the app**: hashing (~700 MB), archive
+  extraction and directory scans in the managed-runtime download pipeline
+  (llama.cpp, whisper.cpp) now run in worker threads, and the Kokoro/Piper
+  status endpoints no longer load their libraries on the event loop.
+  Previously the download progress stream and metrics stalled while these
+  steps ran.
+- **Local-endpoint checks no longer stall chat requests**: hostname validation
+  for the network guard is cached for 30 s, so endpoints configured with a
+  LAN hostname (NetBIOS/`.local`) no longer block the request path.
+- **Backend failures now surface instead of failing silently**: the Benchmark
+  HTML export validates the response before saving a file, and the Reports
+  run detail and the Kokoro model delete show an error when the backend is
+  unavailable (previously they downloaded the error body or said nothing).
+- **Missing translations in UI labels**: Benchmark advanced fields and result
+  tables, the Launcher queue widget and view controls, and the Monitor
+  process table are now translated (EN/ES).
+- **Vision encoders in HF repo layouts are now inherited by quant folders**:
+  in repos where the `mmproj` encoder sits at the repo root and the quantized
+  models live in subfolders (Unsloth's layout in `Qwen4-35B-A3B-GGUF` and
+  similar), a quant group inherits the encoder from its direct parent —
+  exactly one level up, so encoders never leak between models of a shared
+  library — and the repo root stops showing a phantom vision-only card when
+  its only model file was the inherited encoder. This mirrors how the runtime
+  finds the sidecar when loading.
+- **Headless CLI robustness (`suite doctor`)**: a degraded hardware probe
+  reporting a CPU entry without a usable `vendor` no longer crashes the text
+  rendering — the vendor is read defensively and the label falls back to
+  `CPU ?`.
+
+### Security
+- **Benchmark ids can no longer escape their directory (path traversal, audit
+  SEC2-02/03)**: `PromptSet.id` is validated with a fullmatch safe-name rule
+  and `run_id` is guarded in the on-disk load, `DELETE /run/{run_id}` and
+  `GET /history/{run_id}/report`. On Windows a backslash (`..\..`) escaped the
+  run directory; the guard covers both separators.
+- **Benchmark API keys are never stored or re-served (audit SEC2-04)**: a run's
+  `config.api_key` was persisted in SQLite and echoed back in the run and
+  history responses. It now lives only in memory for the duration of the run —
+  not written to the database, not returned by any endpoint.
+- **Explicit Content-Security-Policy on every document the app serves (audit
+  SEC2-05)**: the bundled `index.html`, the dev server and the Tauri webview
+  share one policy — own origin + loopback ports + `ws:` to itself +
+  `blob:`/`data:` for local previews — and no remote origin. The app is 100%
+  local: nothing remote is needed and nothing remote is allowed.
+- **Tauri capabilities are now split per origin (audit SEC2-06/21)**: the ten
+  loopback ports no longer inherit the full permission set. Each served origin
+  gets only what its UI actually uses, and the updater permission is trimmed to
+  the calls the frontend makes.
+- **External-engine API key no longer lives in localStorage (audit SEC2-07)**:
+  it is kept in memory now, with a one-time removal of the legacy
+  `glyvex.launch.ext.key` value; both API-key inputs (external engine and
+  launch config) are password fields with autocomplete off (SEC2-16).
+- **CI and supply-chain hardening (audit SEC2-23…SEC2-27)**: the workflows
+  declare least-privilege `GITHUB_TOKEN` permissions, the Rust toolchain action
+  is pinned to a SHA, the local start scripts use `npm ci` (they no longer
+  mutate the lockfile) and `.gitignore` gained key-file patterns (`.key`,
+  `.pem`, `.p12`, `.pfx`).
+- **`/api/chat/estimate` is now covered by the local-network guard**: its
+  endpoint is validated like every other chat route; an endpoint that is not
+  reachable under local-network settings gets a clear 422 instead of being
+  contacted.
+- **Experimental args can no longer redefine Suite-managed flags in
+  `--flag=value` form**: the reserved-flag blocklist of
+  `LaunchConfig.extra_args` matched only the bare `--flag` form, so
+  `--port=9999` or `--api-key=X` slipped through and — extra args are emitted
+  last (last-wins) — could override the Suite's own port/API key. The
+  blocklist now compares the flag part before `=` as well; both forms get the
+  same 422.
+- **State-changing `/api` requests now carry an Origin guard (CSRF, audit
+  SEC2-01)**: any website open in the browser could fire a simple cross-origin
+  form POST at the local API (no preflight, and CORS is not needed for the
+  request to execute — the attack never reads the response) and trigger
+  destructive resets like `/api/config/reset`, `/api/runtime/reset` or
+  `/api/stt/runtime/reset` without the user noticing. POST/PUT/PATCH/DELETE
+  under `/api` whose `Origin` header is not the CORS allowlist, a
+  loopback/Tauri host (`localhost`, `tauri.localhost`, `127.0.0.1`, `::1`, on
+  any port — the Vite dev server and the Tauri webview both live there) or
+  the request's own `Host` now get a 403. `"null"` origins (sandboxed iframes)
+  are rejected too. Requests without `Origin` (curl, local tools like
+  glyvex-provisions, the test suite) are unaffected, and safe methods
+  (GET/HEAD/OPTIONS) behave exactly as before.
+
 ## [0.18.0] - 2026-12-04
 
 ### Added
@@ -98,12 +230,13 @@ Versioning: semantic `X.Y.Z` (see README, "Versioning" section).
   configs are affected.
 
 ### Deprecated
-- **Managed `ollama` and `lm_studio` backends (G3, slice c)**: starting with
-  0.20.0 the Suite will stop starting and managing Ollama and LM Studio as its
-  own processes. This does not lose compatibility: both engines remain usable by
-  **connecting them** from the Launcher with the model already loaded in them
-  (the `external` backend covers their servers at `:11434` / `:1234` and any
-  OpenAI-compatible one). They keep working this cycle: every launch with
+- **Managed `ollama` and `lm_studio` backends (G3, slice c)**: removal of this
+  managed code is planned for 0.22.0, when the Suite will stop starting and
+  managing Ollama and LM Studio as its own processes. This does not lose
+  compatibility: both engines remain usable **by connecting them** from the
+  Launcher with the model already loaded in them — already available in this
+  release (the `external` backend covers their servers at `:11434` / `:1234`
+  and any OpenAI-compatible one). They keep working this cycle: every launch with
   `backend: "ollama"` or `"lm_studio"` succeeds and carries a `deprecation`
   notice in the process info (and in the MCP `launch_model` result).
 

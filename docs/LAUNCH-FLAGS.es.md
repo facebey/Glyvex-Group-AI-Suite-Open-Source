@@ -28,13 +28,18 @@ lo que leés ahí siempre coincide con la build que tenés instalada.
   demás. Se conserva la infra de la app: `--verbosity` (logs) y `--metrics`
   (Monitor).
 - **Canal experimental (`extra_args`).** Flags que la Suite aún no modela como
-  campo pueden pasarse como args extra (en la API/CLI; la UI llega después). Se
+  campo pueden pasarse como args extra —por la API, la CLI o la sección Avanzado
+  del Launcher (campo de texto libre). Se
   emiten al final del comando —también en modo automático—, así un flag repetido
   pisea al equivalente del builder por última ocurrencia. Pasan por el mismo probe
   de capacidades: desconocido para la build = descartado y reportado, igual que
   cualquier flag opcional. Solo long-flags `--...` con su valor, tope 20 tokens;
   reserved no redefinibles: `--model`, `--port`, `--host`, `--api-key`,
   `--metrics`, `--verbosity`, `--log-file`, `--chat-template(-file)`.
+  Caso de uso verado: `--ple <archivo.gguf>` (alias de `--shard` en llama.cpp)
+  adjunta shards GGUF externos — la Suite lo usa para correr Qwen4-35B-A3B con
+  una tabla PLE cuantizada externa; el registro completo está en
+  `models-verified.md`.
 
 Los defaults de abajo son los **defaults de la app** (lo que el Launcher pone).
 Donde el default de la build difiere, se nota en la columna de Impacto o Default.
@@ -68,7 +73,7 @@ Donde el default de la build difiere, se nota en la columna de Impacto o Default
 |------|----------|---------|---------|------------------|
 | `--n-gpu-layers` | Cuántas capas del modelo se mandan a la GPU. `-1` = todas. | Más capas en GPU = mucho más rápido, pero más VRAM. `0` = solo CPU. | `-1` (todas). `gpu_mode="cpu_only"` lo fuerza a `0`. | Bajalo hasta que el modelo quepa en VRAM; `-1` si quepa. |
 | `--flash-attn` | Flash Attention (reduce memoria de KV + acelera el decode). | on = menos VRAM de KV, más rápido. | `on` (toggle). | Dejalo on. Con FA los tipos de KV de abajo tienen que ser pares simétricos. |
-| `--load-mode` | Cómo se mapea el archivo del modelo a memoria (`auto`/`none`/`mmap`/`mlock`/`mmap+mlock`/`dio`). | `mlock`/`mmap+mlock` fijan el archivo en RAM (sin re-leer); `mmap` carga perezoso. | `auto` (toggle; OFF = default de la build). | `mlock` si querés el modelo entero residente; dejá `auto` en lo demás. |
+| `--load-mode` | Cómo se mapea el archivo del modelo a memoria (`auto`/`none`/`mmap`/`mlock`/`mmap+mlock`/`dio`). | `mlock`/`mmap+mlock` fijan el archivo en RAM (sin re-leer); `mmap` carga perezoso. | `auto` (dropdown; el default de la build también es `auto`). | `mlock` si querés el modelo entero residente; dejá `auto` en lo demás. |
 | `--numa` | Política NUMA. Exige valor: `distribute`/`isolate`/`numactl`. | Solo importa en hosts NUMA de varios sockets. | off (toggle; la app envía `distribute`). | Solo en máquinas NUMA. |
 | `--no-kv-offload` | Mantiene el KV cache en CPU, no en GPU. | Libera VRAM de GPU a cambio de velocidad. | off (toggle). | Solo si estás justo de VRAM y podés aguantar un decode más lento. |
 
@@ -171,7 +176,7 @@ los clientes** que no especifiquen los suyos.
 | `--api-key` | Key bearer requerida para llamar al server. | `SECRET_FLAG` — nunca se loguea. | `""` (off). | Ponela si exponés el puerto más allá de localhost. |
 | `--sleep-idle-seconds` | Libera VRAM tras N s de inactividad. `0` = off. | Deja que otras tareas usen la GPU. | `0` (off; toggle). | Ponelo para recuperar VRAM entre sesiones. |
 | `--no-warmup` | Salta la corrida vacía de warmup al arrancar. | Por defecto la app hace warmup; esto lo desactiva. | warmup **on** (la app envía `--no-warmup` solo cuando está OFF). | Dejalo on (el warmup hace que la primera respuesta sea más rápida). |
-| `--lazy-mode` | Carga bajo demanda de tensores grandes. `auto` = solo >4 GiB. | Cambia un poquito de latencia de arranque por menos I/O inicial. | `auto` (toggle). | Dejá `auto`. |
+| `--lazy-mode` | Carga bajo demanda de tensores grandes. `auto` = solo >4 GiB. | Cambia un poquito de latencia de arranque por menos I/O inicial. | `auto` (dropdown: `auto`/`on`/`off`). | Dejá `auto`. |
 
 ## Validaciones (422 antes de lanzar)
 

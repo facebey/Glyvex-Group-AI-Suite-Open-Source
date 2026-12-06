@@ -33,7 +33,6 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -225,15 +224,15 @@ def _probe_cpu() -> tuple[CpuInfo | None, str | None]:
         try:
             info.logical_cores = psutil.cpu_count(logical=True)
             info.physical_cores = psutil.cpu_count(logical=False)
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001 — best-effort: sigue con os.cpu_count()
+            logger.debug("psutil.cpu_count falló: %s", exc)
         if info.max_mhz is None:
             try:
                 freq = psutil.cpu_freq()
                 if freq and (freq.max or freq.current):
                     info.max_mhz = float(freq.max or freq.current)
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 — best-effort: max_mhz queda None
+                logger.debug("psutil.cpu_freq falló: %s", exc)
     if info.logical_cores is None:
         info.logical_cores = os.cpu_count()
     if info.physical_cores is not None and info.logical_cores is not None:
@@ -310,15 +309,15 @@ def _probe_gpus_nvml() -> tuple[list[GpuInfo], str | None]:
             mem = None
             try:
                 mem = pynvml.nvmlDeviceGetMemoryInfo(handle)
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 — GPU sin sensor de memoria: sigue sin vram
+                logger.debug("nvmlDeviceGetMemoryInfo cayó en GPU %d: %s", index, exc)
             capability = None
             try:
                 major, minor = pynvml.nvmlDeviceGetCudaComputeCapability(handle)
                 if major >= 0:
                     capability = f"{major}.{minor}"
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 — iGPU/driver viejo: capability queda None
+                logger.debug("nvmlDeviceGetCudaComputeCapability cayó en GPU %d: %s", index, exc)
             gpus.append(GpuInfo(
                 index=index,
                 name=name,
@@ -403,8 +402,8 @@ def _probe_ram() -> tuple[RamInfo | None, str | None]:
         swap_total: float | None = None
         try:
             swap_total = round(psutil.swap_memory().total / (1024 ** 2), 1)
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001 — swap es informativo: la RAM sigue
+            logger.debug("psutil.swap_memory falló: %s", exc)
         return (
             RamInfo(
                 total_mb=round(vm.total / (1024 ** 2), 1),

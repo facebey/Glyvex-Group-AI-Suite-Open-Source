@@ -35,7 +35,7 @@ import aiofiles
 import httpx
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, StreamingResponse
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import delete, select, update
 
 from chat import ThinkingStreamParser
@@ -49,6 +49,8 @@ from database import (
     ImportedRunRow,
     get_session,
     make_result_id,
+    _dumps,
+    _loads_list,
 )
 
 logger = logging.getLogger(__name__)
@@ -60,6 +62,12 @@ PROMPTS_DIR = BUNDLE_DIR / "backend" / "prompts"
 RUNS_DIR = DATA_DIR / "benchmarks"
 
 PROGRESS_BUFFER_MAXLEN = 500
+
+# SEC2-02/03 (path traversal): run_id y PromptSet.id se interpolan en nombres
+# de archivo dentro de RUNS_DIR/PROMPTS_DIR. Patrón estricto: sin separadores
+# ni puntos — en Windows el backslash TAMBIÉN es separador, así "..\..\x"
+# escapa del directorio y puede leer/borrar/escribir archivos arbitrarios.
+_SAFE_COMPONENT_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 JUDGE_TIMEOUT_S = 60.0
 JUDGE_MAX_TOKENS = 1024
@@ -90,12 +98,25 @@ class PromptItem(BaseModel):
 
 
 class PromptSet(BaseModel):
+    # id se usa como nombre de archivo en PROMPTS_DIR (SEC2-02). Se valida con
+    # fullmatch contra _SAFE_COMPONENT_RE (fuente única con los guards de run_id):
+    # Field(pattern=)/StringConstraints no sirven aquí porque pydantic-core aplica
+    # el patrón como SEARCH — "..evil" pasa por contener el subtring "evil".
     id: str
     name: str
     description: str
     icon: str = "📋"
     version: str = "1.0"
     prompts: list[PromptItem]
+
+    @field_validator("id")
+    @classmethod
+    def _reject_unsafe_id(cls, value: str) -> str:
+        if not _SAFE_COMPONENT_RE.fullmatch(value):
+            raise ValueError(
+                "id inválido: solo letras, dígitos, '_' y '-', hasta 64 caracteres"
+            )
+        return value
 
 
 class PromptSetSummary(BaseModel):
@@ -210,21 +231,8 @@ class ManualScoreUpdate(BaseModel):
 
 # --------------------------------------------------------------------------
 # Helpers de (de)serialización para la DB
+# (_dumps / _loads_list se reutilizan de database: misma forma, un solo sitio)
 # --------------------------------------------------------------------------
-
-
-def _dumps(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False)
-
-
-def _loads_list(raw: str | None) -> list[Any]:
-    if not raw:
-        return []
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
-        return []
-    return data if isinstance(data, list) else []
 
 
 def _loads_config_categories(raw: str | None) -> list[str] | None:
@@ -255,6 +263,14 @@ def _loads_config_prompts(raw: str | None) -> list[str] | None:
         return None
     value = data.get("prompts") if isinstance(data, dict) else None
     return value if isinstance(value, list) else None
+
+
+def _config_for_disk(cfg: BenchmarkConfig) -> dict:
+    """SEC2-04: la api_key no se persiste. El valor en claro hace falta solo
+    mientras el run corre (en memoria); el JSON y la columna config de la DB
+    guardan los parámetros necesarios para reproducir/reportar el run, sin el
+    secreto. La UI reconstruye la key al re-benchear, no desde el disco."""
+    return {**cfg.model_dump(), "api_key": ""}
 
 
 def _now_iso() -> str:
@@ -832,7 +848,7 @@ class BenchmarkManager:
                         model_name=run.config.model_name,
                         endpoint=run.config.endpoint,
                         sets=_dumps(run.config.sets),
-                        config=_dumps(run.config.model_dump()),
+                        config=_dumps(_config_for_disk(run.config)),
                         status=run.status,
                     )
                 )
@@ -886,7 +902,7 @@ class BenchmarkManager:
                         model_name=run.config.model_name,
                         endpoint=run.config.endpoint,
                         sets=_dumps(run.config.sets),
-                        config=_dumps(run.config.model_dump()),
+                        config=_dumps(_config_for_disk(run.config)),
                         status=run.status,
                     )
                 )
@@ -1125,8 +1141,11 @@ class BenchmarkManager:
         # --- 1. JSON + HTML (comportamiento original, intacto) ------------
         RUNS_DIR.mkdir(parents=True, exist_ok=True)
         json_path = RUNS_DIR / f"{run.run_id}.json"
+        # SEC2-04: el JSON del run se escribe sin la api_key en claro.
+        payload = run.model_dump()
+        payload["config"] = _config_for_disk(run.config)
         async with aiofiles.open(json_path, "w", encoding="utf-8") as f:
-            await f.write(json.dumps(run.model_dump(), indent=2, ensure_ascii=False))
+            await f.write(json.dumps(payload, indent=2, ensure_ascii=False))
 
         html_path = RUNS_DIR / f"{run.run_id}.html"
         async with aiofiles.open(html_path, "w", encoding="utf-8") as f:
@@ -1202,12 +1221,18 @@ class BenchmarkManager:
 
     @staticmethod
     async def load_from_disk(run_id: str) -> BenchmarkRun | None:
+        if not _SAFE_COMPONENT_RE.fullmatch(run_id or ""):
+            return None
         path = RUNS_DIR / f"{run_id}.json"
         if not path.exists():
             return None
         async with aiofiles.open(path, "r", encoding="utf-8") as f:
             raw = await f.read()
-        return BenchmarkRun(**json.loads(raw))
+        run = BenchmarkRun(**json.loads(raw))
+        # SEC2-04: los JSON escritos antes de la redaction pueden tener la
+        # api_key en claro: al servir un run desde disco nunca se devuelve.
+        run.config.api_key = ""
+        return run
 
     @staticmethod
     async def list_history_db() -> list[dict[str, Any]]:
@@ -1502,6 +1527,10 @@ async def judge_run(run_id: str, req: JudgeRequest) -> StreamingResponse:
 
 @router.delete("/run/{run_id}")
 async def delete_or_cancel_run(run_id: str) -> dict[str, bool]:
+    # SEC2-03: run_id via a un f-string de ruta antes del unlink; sin guard,
+    # en Windows "DELETE /run/..\..\x" borraría un .json/.html arbitrario.
+    if not _SAFE_COMPONENT_RE.fullmatch(run_id or ""):
+        raise HTTPException(status_code=404, detail="Run no encontrado")
     if manager.cancel(run_id):
         return {"cancelled": True}
 
@@ -1561,6 +1590,8 @@ async def get_history_run(run_id: str) -> BenchmarkRun:
 
 @router.get("/history/{run_id}/report", response_class=HTMLResponse)
 async def get_history_report(run_id: str) -> HTMLResponse:
+    if not _SAFE_COMPONENT_RE.fullmatch(run_id or ""):
+        raise HTTPException(status_code=404, detail="Run no encontrado")
     html_path = RUNS_DIR / f"{run_id}.html"
     if html_path.exists():
         async with aiofiles.open(html_path, "r", encoding="utf-8") as f:

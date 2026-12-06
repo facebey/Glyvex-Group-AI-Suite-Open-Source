@@ -177,7 +177,14 @@ def _launch_payload(args: argparse.Namespace) -> dict[str, Any]:
         # EXP-1: el canal experimental. Se divide como un shell para poder
         # escribir los flags entre comillas; la validación fina (long-flags,
         # reserved, tope) la hace el backend con su 422 -> exit 2 del CLI.
-        tokens = shlex.split(args.extra_args)
+        # posix=False a propósito: en POSIX la barra invertida es escape y se
+        # traga las rutas de Windows (C:\LLM\... -> C:LLM...). Con posix=False
+        # las rutas quedan intactas y solo hay que despojar las comillas que
+        # el propio shlex conserva alrededor de los tokens citados.
+        tokens = [
+            t[1:-1] if len(t) >= 2 and t[0] == '"' and t[-1] == '"' else t
+            for t in shlex.split(args.extra_args, posix=False)
+        ]
         if not tokens:
             raise CliError("--extra-args: el string no contiene ningún flag.")
         cfg["extra_args"] = tokens

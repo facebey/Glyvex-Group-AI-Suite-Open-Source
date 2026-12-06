@@ -28,6 +28,7 @@ import cli.__main__ as cli_main
 import config as config_module
 import hardware_api as hardware_api_module
 import hardware_detection as hardware_detection_module
+from cli import render
 from cli.client import SuiteClient, resolve_base_url
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -153,6 +154,17 @@ async def test_doctor_json_parseable(app, monkeypatch, capsys):
     assert data["hardware"]["cpu"]["model"] == "Test CPU 1600"
 
 
+def test_doctor_text_hardware_degradado_no_rompe(capsys):
+    # R-2 (re-check SEC-2): cpu sin vendor / vendor no-string de una sonda
+    # degradada no deben reventar `suite doctor`.
+    render.doctor_text("http://127.0.0.1:7981", {"version": "0.18.0"}, None,
+                       {"cpu": {"model": ""}, "gpus": [], "ram": {}})
+    assert "CPU ?" in capsys.readouterr().out
+    render.doctor_text("http://127.0.0.1:7981", {"version": "0.18.0"}, None,
+                       {"cpu": {"vendor": 123}, "gpus": [], "ram": {}})
+    assert "CPU 123" in capsys.readouterr().out
+
+
 # --------------------------------------------------------------------------
 # models (§1: scan SSE + list, con filtro --kind client-side)
 # --------------------------------------------------------------------------
@@ -220,6 +232,24 @@ def test_launch_extra_args_string_vacio_es_error_de_cliente():
     args = _parse(["launch", "m", "--extra-args", "   "])
     with pytest.raises(cli_main.CliError):
         cli_main._launch_payload(args)
+
+
+def test_launch_extra_args_rutas_windows_con_barras():
+    # shlex en modo POSIX trata la barra invertida como escape y se traga las
+    # rutas de Windows (C:\LLM\... -> C:LLM...); el split va con posix=False
+    # y las comillas de un token citado se despojan sin tocar el contenido.
+    args = _parse([
+        "launch", "m", "--extra-args",
+        '--ple C:\\LLM\\gguf\\Qwen4-35B-A3B-GGUF\\engram\\tabla.gguf_file '
+        '--override-tensor "C:\\LLM\\ruta con espacio\\otro.gguf"',
+    ])
+    cfg = cli_main._launch_payload(args)
+    assert cfg["extra_args"] == [
+        "--ple",
+        r"C:\LLM\gguf\Qwen4-35B-A3B-GGUF\engram\tabla.gguf_file",
+        "--override-tensor",
+        r"C:\LLM\ruta con espacio\otro.gguf",
+    ]
 
 
 async def test_launch_dry_run_extra_args_en_el_preview(

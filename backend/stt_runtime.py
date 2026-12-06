@@ -243,6 +243,15 @@ def stt_models_status() -> dict:
 # ---------------------------------------------------------------------------
 # Download de modelos (T2.2b.3)
 # ---------------------------------------------------------------------------
+def _concat_parts(target: Path, work: Path) -> None:
+    """Concatena las partes descargadas en el archivo final (IO de varios GB).
+    Helper sync: el llamador async lo dispara con asyncio.to_thread."""
+    with open(target, "wb") as out:
+        for part in sorted(work.glob("*")):
+            with open(part, "rb") as fh:
+                shutil.copyfileobj(fh, out)
+
+
 async def download_stt_model(name: str, on_progress=None) -> dict:
     """Descarga UN modelo a <dir runtime>/models/ (acto explícito).
 
@@ -263,8 +272,11 @@ async def download_stt_model(name: str, on_progress=None) -> dict:
     _downloading_models.add(name)
     meta = _read_models_meta()
     try:
+        # rmtree / concatenación / _dir_size_mb son IO de disco (large-v3 pasa
+        # de 3 GB): van a un worker para no bloquear el event loop (patrón de
+        # runtime.download_runtime).
         if work.exists():
-            shutil.rmtree(work)
+            await asyncio.to_thread(shutil.rmtree, work)
         work.mkdir(parents=True, exist_ok=True)
         entries = spec.get("parts") or [{
             "filename": spec["filename"],
@@ -279,17 +291,14 @@ async def download_stt_model(name: str, on_progress=None) -> dict:
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
             target.unlink()
-        with open(target, "wb") as out:
-            for part in sorted(work.glob("*")):
-                with open(part, "rb") as fh:
-                    shutil.copyfileobj(fh, out)
+        await asyncio.to_thread(_concat_parts, target, work)
         actual = target.stat().st_size
         if actual != spec["size"]:
             raise RuntimeError(
                 f"Tamaño final inesperado para {spec['filename']}: "
                 f"{actual} != {spec['size']}"
             )
-        shutil.rmtree(work, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, work, ignore_errors=True)
         meta.pop(name, None)
         if meta:
             _write_models_meta(meta)
@@ -298,7 +307,7 @@ async def download_stt_model(name: str, on_progress=None) -> dict:
         on_progress(100, f"Modelo {name} listo")
         logger.info("modelo STT %s listo desde %s", name, STT_MODELS_SOURCE_ID)
     except BaseException as exc:
-        shutil.rmtree(work, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, work, ignore_errors=True)
         meta[name] = {
             "state": "error",
             "error": str(exc),
@@ -445,8 +454,11 @@ async def download_stt_runtime(on_progress=None) -> dict:
     work = DATA_DIR / "runtime" / "stt" / f".download-{STT_PIN}"
     _downloading = True
     try:
+        # rmtree / extract / _dir_size_mb / status (probe del binario) van a un
+        # worker: son IO+subprocess y bloquearían el event loop con el SSE vivo
+        # (mismo criterio que runtime.download_runtime).
         if work.exists():
-            shutil.rmtree(work)
+            await asyncio.to_thread(shutil.rmtree, work)
         work.mkdir(parents=True, exist_ok=True)
         await _download_stage(source["files"], work, on_progress, 0.0, 90.0)
         target = stt_runtime_dir()
@@ -454,11 +466,11 @@ async def download_stt_runtime(on_progress=None) -> dict:
         if (target / "models").exists():
             shutil.move(str(target / "models"), models_backup)
         if target.exists():
-            shutil.rmtree(target)
+            await asyncio.to_thread(shutil.rmtree, target)
         target.mkdir(parents=True, exist_ok=True)
         on_progress(90, "Extrayendo whisper.cpp")
         for zip_path in sorted(work.glob("*.zip")):
-            _extract_zip(zip_path, target)
+            await asyncio.to_thread(_extract_zip, zip_path, target)
             zip_path.unlink()
         if models_backup.exists():
             shutil.move(str(models_backup), target / "models")
@@ -470,17 +482,17 @@ async def download_stt_runtime(on_progress=None) -> dict:
             "state": "ready",
             "source": source["id"],
             "date": datetime.now(timezone.utc).isoformat(),
-            "size_mb": _dir_size_mb(target),
+            "size_mb": await asyncio.to_thread(_dir_size_mb, target),
         })
-        shutil.rmtree(work, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, work, ignore_errors=True)
         on_progress(100, "Runtime STT listo")
         logger.info("runtime STT %s listo desde %s", STT_PIN, source["id"])
         # La bandera se limpia ANTES de leer el status (mismo motivo que
         # runtime.py): el argumento se evalúa antes del finally.
         _downloading = False
-        return stt_runtime_status()
+        return await asyncio.to_thread(stt_runtime_status)
     except BaseException as exc:
-        shutil.rmtree(work, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, work, ignore_errors=True)
         _write_meta({
             "pin": STT_PIN,
             "state": "error",

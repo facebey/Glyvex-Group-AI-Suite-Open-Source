@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# SEC2-23: permission minimo. CI solo lee el repo para build/tests; no necesita
+# writing en GITHUB_TOKEN. (Ojo YAML: `permissions: contents: read` en una linea
+# no es valido — el bloque va indentado.)
+permissions:
+  contents: read
+
 jobs:
   backend:
     name: Backend (Python ${{ matrix.python-version }})

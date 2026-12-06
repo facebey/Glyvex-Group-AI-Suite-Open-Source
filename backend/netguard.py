@@ -27,13 +27,17 @@ Modelo de confianza (diseño conversado 2026-12-02, ver Files/Docs/design/):
   si un host NO local puede intentarse. Con el permiso activo la UI marca esos
   endpoints como "red pública".
 
-No tiene estado ni red propia: es puro validador (getaddrinfo para nombres).
+No tiene red propia: es validador (getaddrinfo para nombres). Tiene una única
+pieza de estado: una caché TTL corta de resoluciones de hostname (ver
+_RESOLVE_TTL_S) para que /estimate y el proxy no disparen una resolución del
+SO en cada request.
 """
 
 from __future__ import annotations
 
 import ipaddress
 import socket
+import time
 from urllib.parse import urlparse
 
 from config import config
@@ -57,6 +61,18 @@ def _ip_is_local(ip: str) -> bool:
     return addr.version == 4 and addr in _CGNAT_V4
 
 
+# Caché de resoluciones hostname -> (deadline monotónico, es_local). /estimate
+# y el proxy de chat validan en CADA request; sin esto cada uno disparaba un
+# getaddrinfo. El diseño anti-rebinding pide validación por conexión: el TTL
+# (30 s) mantiene esa ventana acotada y tras expirar se re-resuelve, así el
+# cacheo no pinnea la IP. Los fallos de resolución NO se cachean: la próxima
+# llamada reintenta el resolver (un DNS transitorio no queda penalizado).
+# Sin lock: los llamadores viven en el event loop (o en workers donde una
+# resolución duplicada es inocua — las operaciones de dict son atómicas por GIL).
+_RESOLVE_TTL_S = 30.0
+_resolve_cache: dict[str, tuple[float, bool]] = {}
+
+
 def host_is_local(host: str) -> bool:
     """True si el host es una IP local o un nombre cuyas RESOLUCIONES son todas locales."""
     if not host:
@@ -68,14 +84,18 @@ def host_is_local(host: str) -> bool:
         pass
     else:
         return _ip_is_local(host)
+    now = time.monotonic()
+    cached = _resolve_cache.get(host)
+    if cached is not None and cached[0] > now:
+        return cached[1]
     try:
         infos = socket.getaddrinfo(host, None)
     except (socket.gaierror, UnicodeError, OSError):
         return False
     ips = {info[4][0] for info in infos}
-    if not ips:
-        return False
-    return all(_ip_is_local(ip) for ip in ips)
+    local = bool(ips) and all(_ip_is_local(ip) for ip in ips)
+    _resolve_cache[host] = (now + _RESOLVE_TTL_S, local)
+    return local
 
 
 def allow_external_endpoints() -> bool:

@@ -377,6 +377,7 @@
     "ttsKokoroDownloading": "Descargando el modelo Kokoro ({{pct}}%)…",
     "ttsKokoroDelete": "Borrar modelo",
     "ttsKokoroDeleteConfirm": "¿Borrar el modelo Kokoro ({{mb}} MB)? Tendrás que volver a descargarlo para usar este motor.",
+    "ttsKokoroDeleteError": "No se pudo borrar el modelo Kokoro.",
     "ttsKokoroModelError": "La descarga anterior falló; puedes reintentar.",
     "ttsEnable": "Leer las respuestas del chat en voz alta",
     "ttsVoice": "Voz",
@@ -552,6 +553,7 @@
     "queueTitle": "Requests procesándose y esperando un slot libre",
     "inProgress": " en curso",
     "waitingCount": "{{n}} en espera",
+    "queueLabel": "cola",
     "cacheLabel": "caché",
     "specLabel": "especulación",
     "cacheTitle": "Tokens de prompt reutilizados del caché desde que arrancó el servidor",
@@ -596,9 +598,12 @@
     "autoTitle": "Comando estricto: solo modelo + puerto (defaults de la build). Conserva la infra: --verbosity y --metrics.",
     "advanced": "Avanzado",
     "viewCommandTitle": "Ver el comando de llama-server que se va a ejecutar",
+    "viewGroup": "Grupo",
+    "viewList": "Lista",
     "command": "Comando",
     "launching": "Lanzando…",
     "launch": "LAUNCH",
+    "restart": "Reiniciar",
     "engineRuntimeOption": "Runtime (llama.cpp local)",
     "engineExternalOption": "Servidor externo",
     "engineDefaultRecommended": "Runtime — recomendado y totalmente optimizado",
@@ -696,7 +701,7 @@
     "mtpEmbeddedHint": "El modelo ya trae la cabeza MTP: no necesita un archivo aparte.",
     "noPathRequired": "No requiere path",
     "browseGguf": "Elegir archivo GGUF…",
-    "nDraftHint": "Tokens a especular por paso (--spec-draft-n-max).",
+    "nDraftHint": "Tokens a especular por paso (--spec-draft-n-max). Vacío = según el modo: draft-mtp usa 1 (los borradores largos casi no se aceptan y cuestan velocidad); los demás modos draft usan 5.",
     "nDraftMinHint": "Tokens draft mínimos por paso (--spec-draft-n-min). Vacío = default de la build.",
     "pDraftMinHint": "Probabilidad mínima para aceptar tokens del draft (--spec-draft-p-min). Default de la build: 0.00 (sin piso). 0.75 frena temprano la especulación dudosa.",
     "draftKvHint": "q8_0 ahorra ~50% de VRAM del draft vs el default f16 de llama-server.",
@@ -770,6 +775,8 @@
     "sleepIdleHint": "Segundos de inactividad hasta que el server libera VRAM (0 = off).",
     "warmupLabel": "warmup (corrida vacía al arrancar)",
     "lazyModeHint": "Lectura bajo demanda de tensores grandes (auto = solo >4GiB).",
+    "experimentalArgsLabel": "argumentos experimentales",
+    "experimentalArgsHint": "Flags de llama.cpp que la Suite no modela (solo flags largos, máx. 20 tokens). Reservados por la app: --model, --port, --host, --api-key, --metrics, --verbosity, --log-file, --chat-template. Ej. Qwen4: tabla engram alternativa con --ple; RAM vs NVMe de esa tabla con lazy_mode.",
     "processState": "Estado del proceso",
     "noActiveProcess": "Sin proceso activo para este modelo.",
     "serverReady": "✓ Servidor listo",
@@ -1008,7 +1015,9 @@
     "processes": {
       "title": "Procesos activos",
       "empty": "No hay procesos de llama-server/ollama corriendo.",
-      "colName": "Nombre"
+      "colName": "Nombre",
+      "colThreads": "Hilos",
+      "colUptime": "Tiempo activo"
     },
     "savings": {
       "label": "Ahorro por usar local — sin nube",
@@ -1099,6 +1108,9 @@
     "customEndpointOption": "Otro endpoint (URL externa)",
     "apiKeyPh": "api key (opcional)",
     "advancedMode": "Modo avanzado",
+    "advTemperature": "Temperatura",
+    "advMaxTokens": "Tokens máx.",
+    "advTimeout": "Tiempo máx. (s)",
     "simpleDefaults": "Usando parámetros estándar: temperature 0.0, max tokens 2048, repetitions 1 y sampling con los defaults del endpoint. Activá «Modo avanzado» para ajustarlos.",
     "samplingHint": "Vacío = default del endpoint. top_k, min_p, repeat_penalty y seed los entiende llama-server; otros endpoints pueden ignorarlos.",
     "repetitions": "Repeticiones",
@@ -1171,7 +1183,9 @@
       "noStream": "El navegador no devolvió un stream para el judge.",
       "judgeCatch": "Error al evaluar con el judge.",
       "cancelFailed": "El servidor respondió {{status}} al intentar cancelar el benchmark",
-      "cancelNoResponse": "No se pudo cancelar el benchmark (sin respuesta del servidor)"
+      "cancelNoResponse": "No se pudo cancelar el benchmark (sin respuesta del servidor)",
+      "exportHtmlFailed": "El servidor respondió {{status}} al generar el informe HTML",
+      "exportHtmlNoResponse": "No se pudo generar el informe HTML (sin respuesta del servidor)"
     },
     "resultsTitle": "Resultados",
     "summary": {
@@ -1184,6 +1198,11 @@
     "chartTps": "t/s por prompt",
     "chartTtft": "TTFT vs Tokens generados",
     "table": {
+      "set": "Set",
+      "prompt": "Prompt",
+      "keywords": "Keywords",
+      "scoreKw": "Score KW",
+      "scoreJudge": "Score Judge",
       "reasoning": "Razonamiento"
     },
     "row": {
@@ -1378,7 +1397,7 @@
       "binaryPath": "{{name}} — ruta del binario"
     },
     "backendRecommendedBadge": "Recomendado — optimizado",
-    "backendDeprecatedNote": "Deprecado desde la 0.20.0: la Suite dejará de iniciar y gestionar este motor como proceso propio. Tus modelos siguen siendo usables: levantá el motor con tu modelo cargado y conectalo desde el Launcher como servidor externo (usa la configuración propia de ese motor).",
+    "backendDeprecatedNote": "Deprecado: la remoción como proceso propio está prevista para la 0.22.0. Tus modelos siguen siendo usables: levantá el motor con tu modelo cargado y conectalo desde el Launcher como servidor externo (usa la configuración propia de ese motor).",
     "backendStrataNote": "Servidor externo / Strata: opcional para modelos que no caben en tu hardware (nodo en red local). Se adopta desde el Launcher.",
     "browseFile": "Elegir archivo…",
     "browseDirs": "Elegir carpeta(s)…"

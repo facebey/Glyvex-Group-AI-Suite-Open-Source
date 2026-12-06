@@ -175,3 +175,41 @@ async def test_fetch_url_redirect_privado_permitido_con_optin(monkeypatch):
 
     assert result["ok"] is True
     assert seen[-1] == "http://127.0.0.1:7981/api/secret"
+
+
+async def test_fetch_url_redirect_downgrade_https_a_http_bloqueado(monkeypatch):
+    """SEC2-11: un sitio publico que redirige de https a http plano se rechaza:
+    el body llegaria alterable en transito (MITM) al contexto del modelo."""
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "pagina.example":
+            return _redirect("http://otra.example/final")
+        return _html("Contenido en claro")
+
+    _install_mock(monkeypatch, handler, seen)
+
+    result = await tools.fetch_url("https://pagina.example/articulo")
+
+    assert result["ok"] is False
+    assert "baja de https a http" in result["content"]
+    # El salto downgrade ni siquiera se solicita.
+    assert len(seen) == 1
+
+
+async def test_fetch_url_redirect_http_a_http_se_sigue(monkeypatch):
+    """Sin downgrade no hay bloqueo: una cadena que empieza en http sigue
+    funcionando igual que antes (no se aplica hardening sobre http plano)."""
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "pagina.example":
+            return _redirect("http://otra.example/final")
+        return _html("Contenido en claro")
+
+    _install_mock(monkeypatch, handler, seen)
+
+    result = await tools.fetch_url("http://pagina.example/articulo")
+
+    assert result["ok"] is True
+    assert seen[-1] == "http://otra.example/final"

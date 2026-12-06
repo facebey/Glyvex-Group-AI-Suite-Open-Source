@@ -35,7 +35,9 @@ def _sse(payload: dict) -> str:
 
 @router.get("/status")
 async def status() -> dict:
-    result = stt_runtime.stt_runtime_status()
+    # stt_runtime_status camina el árbol del runtime y lee stat(): worker
+    # (asyncio.to_thread) para no bloquear el event loop (patrón de metrics.py).
+    result = await asyncio.to_thread(stt_runtime.stt_runtime_status)
     if result["state"] == "ready":
         result["probe_ok"] = await stt_runtime.probe_stt_binary(result["binary_path"])
     return result
@@ -47,7 +49,7 @@ async def download() -> StreamingResponse:
         raise HTTPException(
             status_code=400, detail="El runtime de STT es Windows-only en v1"
         )
-    if stt_runtime.stt_runtime_status()["state"] == "downloading":
+    if (await asyncio.to_thread(stt_runtime.stt_runtime_status))["state"] == "downloading":
         raise HTTPException(status_code=409, detail="Ya hay una descarga de runtime STT en curso")
     if not stt_runtime.can_download():
         raise HTTPException(
@@ -73,12 +75,18 @@ async def download() -> StreamingResponse:
     task = asyncio.create_task(runner())
 
     async def event_stream():
-        while True:
-            event = await queue.get()
-            yield _sse(event)
-            if event["type"] in ("done", "error"):
-                break
-        await task
+        try:
+            while True:
+                event = await queue.get()
+                yield _sse(event)
+                if event["type"] in ("done", "error"):
+                    break
+            await task
+        finally:
+            # SEC2-09: cancelar el task si el cliente corta la conexión (ver
+            # runtime_api.py — mismo guard en todos los runners SSE de descarga).
+            if not task.done():
+                task.cancel()
 
     return StreamingResponse(
         event_stream(),
@@ -93,9 +101,13 @@ async def download() -> StreamingResponse:
 
 @router.post("/reset")
 async def reset() -> dict:
-    was_reset = stt_runtime.reset_stt_runtime()
+    # reset_stt_runtime borra el árbol del runtime STT (rmtree): worker.
+    was_reset = await asyncio.to_thread(stt_runtime.reset_stt_runtime)
     logger.info("runtime STT reseteado: %s", was_reset)
-    return {"reset": was_reset, "status": stt_runtime.stt_runtime_status()}
+    return {
+        "reset": was_reset,
+        "status": await asyncio.to_thread(stt_runtime.stt_runtime_status),
+    }
 
 
 @router.get("/models")
@@ -133,12 +145,18 @@ async def model_download(name: str) -> StreamingResponse:
     task = asyncio.create_task(runner())
 
     async def event_stream():
-        while True:
-            event = await queue.get()
-            yield _sse(event)
-            if event["type"] in ("done", "error"):
-                break
-        await task
+        try:
+            while True:
+                event = await queue.get()
+                yield _sse(event)
+                if event["type"] in ("done", "error"):
+                    break
+            await task
+        finally:
+            # SEC2-09: cancelar el task si el cliente corta la conexión (ver
+            # runtime_api.py — mismo guard en todos los runners SSE de descarga).
+            if not task.done():
+                task.cancel()
 
     return StreamingResponse(
         event_stream(),

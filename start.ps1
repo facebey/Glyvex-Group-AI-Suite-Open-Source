@@ -78,7 +78,9 @@ Write-Host "== Glyvex-AI-Suite: build + arranque (entorno: $Env) =="
 if (-not (Test-Path $DistDir)) {
     Write-Host "-- No existe frontend/dist, generando build de producción --"
     Set-Location $FrontendDir
-    npm install
+    # SEC2-26: npm ci instala exactamente package-lock.json (npm install puede
+    # resolver versiones nuevas y colar dependencias sin avisar).
+    npm ci
     npm run build
 } else {
     Write-Host "-- frontend/dist ya existe, se omite build (borra el directorio para forzar rebuild) --"

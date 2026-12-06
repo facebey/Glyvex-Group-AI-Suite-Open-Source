@@ -287,17 +287,19 @@ BackendName = Literal["llama_server", "ollama", "lm_studio", "external"]
 # GESTIONADOS (lanzados/consumidos por la Suite) entran en degradación suave: siguen
 # funcionando este ciclo pero todo lanzamiento con ellos trae el aviso en
 # ProcessInfo.deprecation y un warning en el log; la remoción del código llega con el
-# ciclo de motores 0.20.0. Los dos motores siguen siendo soportados como servidores
+# ciclo de motores 0.22.0 (re-fechado 2026-12-05 con GO de Fabian: cae junto con el
+# motor embebido, para que nunca falte un motor gestionado sin tener su alternativa).
+# Los dos motores siguen siendo soportados como servidores
 # ADOPTADOS vía backend="external" (esa vía y sus probes/identificación NO se tocan).
 DEPRECATED_MANAGED_BACKENDS: dict[str, str] = {
     "ollama": (
-        "Backend gestionado 'ollama' deprecado: desde 0.20.0 la Suite dejará de iniciar "
+        "Backend gestionado 'ollama' deprecado: desde la 0.22.0 la Suite dejará de iniciar "
         "y gestionar Ollama como proceso propio. Tus modelos siguen siendo usables: "
         "levantalo en Ollama y conectalo desde el Launcher (backend 'external'; el "
         "modelo usa la configuración propia de ese motor)."
     ),
     "lm_studio": (
-        "Backend gestionado 'lm_studio' deprecado: desde 0.20.0 la Suite dejará de "
+        "Backend gestionado 'lm_studio' deprecado: desde la 0.22.0 la Suite dejará de "
         "iniciar y gestionar LM Studio como proceso propio. Tus modelos siguen siendo "
         "usables: cargalo en LM Studio (`lms load`) y conectalo desde el Launcher "
         "(backend 'external'; el modelo usa la configuración propia de ese motor)."
@@ -405,7 +407,13 @@ class LaunchConfig(BaseModel):
     # Cabeza MTP/NextN dentro del propio .gguf (lo detecta el scanner en
     # models.py). Solo tiene sentido con spec_type="draft-mtp".
     mtp_embedded: bool = False
-    n_draft: int = 5
+    # Tokens a especular por paso (--spec-draft-n-max). None = resolver por
+    # modo en build_llama_server_command: draft-mtp usa 1 y los demás modos
+    # draft 5. Medido en la tanda Qwen4-35B-A3B (RTX 3090, b13001): la
+    # cabeza MTP embebida es una sola capa nextn y los borradores largos
+    # casi no sobreviven la verificación — n=1 rinde ~96 t/s, n=3 ~84 y
+    # n=5 cae a ~70 (accept ~20%). eagle3/dflash/simple sí justifican 5.
+    n_draft: int | None = Field(default=None, ge=1)
     # Pisos de la especulación (comunes a todos los modos draft). None = no
     # emitir (default de la build: p-min 0.00, que acepta tokens del draft
     # sin piso de confianza y desperdicia ciclos de GPU en verificaciones
@@ -580,7 +588,10 @@ class LaunchConfig(BaseModel):
             if not token:
                 raise ValueError("extra_args: no se admiten tokens vacíos")
             if token.startswith("--"):
-                if token in EXPERIMENTAL_FORBIDDEN_FLAGS:
+                # La forma --flag=valor es el MISMO flag: sin el split,
+                # --port=9999 o --api-key=X evadirían la lista y el last-wins
+                # (los extras se emiten al final) pisaría puerto/key de la Suite.
+                if token.split("=", 1)[0] in EXPERIMENTAL_FORBIDDEN_FLAGS:
                     raise ValueError(
                         f"extra_args: {token} lo gestiona la Suite y no puede "
                         "redefinirse (rompería logs/Monitor/chat)"
@@ -1038,15 +1049,41 @@ def _parse_flag_help(help_text: str) -> dict[str, str]:
     oficial}. Cada línea de opción: spec de la opción, un salto de 2+
     espacios y la descripción; los aliases (-m, --model) apuntan a la misma
     ayuda. Una opción sin salto ancho (sin descripción) queda con "".
+
+    Ojo con el formato real: el salto de columnas deja 2+ espacios ENTRE el
+    alias corto y el long flag (`-lzm,  --lazy-mode MODE  desc`), así que un
+    split ingenuo corta ahí y pierde el long flag (medido: 65 de 344 flags en
+    b13001, incluidos --ctx-size y --spec-type). Por eso se tokeniza por
+    salto ancho y se consumen como spec todos los tokens iniciales que son
+    flags, aliases con coma o metavariables; la descripción empieza en el
+    primer token que parece texto.
     """
     help_map: dict[str, str] = {}
+    long_re = re.compile(r"--[a-z0-9][a-z0-9-]*")
+    metavar_re = re.compile(r"[A-Z0-9<>[\].:/+=|,-]+")
     for line in help_text.splitlines():
         stripped = line.strip()
         if not stripped.startswith("-"):
             continue
-        parts = re.split(r"\s{2,}", stripped, maxsplit=1)
-        desc = parts[1].strip() if len(parts) == 2 else ""
-        for flag in re.findall(r"--[a-z0-9][a-z0-9-]*", parts[0]):
+        flags: list[str] = []
+        desc_parts: list[str] = []
+        for token in re.split(r"\s{2,}", stripped):
+            if desc_parts:
+                desc_parts.append(token)
+                continue
+            head = token.rstrip(",")
+            is_spec = (
+                head.startswith("-")
+                or token.startswith("<")
+                or token.startswith("[")
+                or metavar_re.fullmatch(token) is not None
+            )
+            if is_spec:
+                flags.extend(long_re.findall(token))
+                continue
+            desc_parts.append(token)
+        desc = " ".join(desc_parts).strip()
+        for flag in flags:
             help_map.setdefault(flag, desc)
     return help_map
 
@@ -1311,7 +1348,12 @@ def build_llama_server_command(
             cmd += ["--spec-draft-model", cfg.draft_model]
         # Con draft-mtp embebido y sin path, el propio --model ya trae los
         # tensores nextn: no se pasa ningún archivo extra.
-        cmd += ["--spec-draft-n-max", str(cfg.n_draft)]
+        # n_draft sin valor explícito = default por modo (ver el campo): los
+        # modos con cabeza MTP embebida rinden más con borradores cortos.
+        n_draft_max = cfg.n_draft if cfg.n_draft is not None else (
+            1 if cfg.spec_type == "draft-mtp" else 5
+        )
+        cmd += ["--spec-draft-n-max", str(n_draft_max)]
         if cfg.n_draft_min is not None:
             cmd += ["--spec-draft-n-min", str(cfg.n_draft_min)]
         if cfg.p_draft_min is not None:
