@@ -61,7 +61,12 @@ jobs:
       # SEC2-24: toolchain pineada a SHA (equivalente al tag v1 de dtolnay/
       # rust-toolchain, unico tag del action). @stable moveria el toolchain sin
       # aviso entre builds de release; el SHA se actualiza a proposito.
+      # Fix post-tag v0.19.0: el commit pineado exige 'toolchain' explicito
+      # (@stable lo inferia por tag). Sin este with:, el action falla con
+      # "'toolchain' is a required input".
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
 
       # Sin Swatinem/rust-cache (fix/actions-storage): buscaba Cargo.lock en la
       # raiz (esta esta en src-tauri/) y solo dejaba markers de 777 B por tag;
