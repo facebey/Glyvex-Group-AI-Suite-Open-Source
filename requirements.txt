@@ -6,7 +6,7 @@ fastapi>=0.165.0
 # kube-agents, unsloth). El venv local (otel 1.45.1) y los bundles ya construidos no
 # se ven afectados. Retirar este cap cuando fastapi u opentelemetry publiquen el fix.
 opentelemetry-api<1.46
-uvicorn[standard]>=0.54.0
+uvicorn[standard]>=0.55.0
 python-multipart>=0.0.34
 pydantic>=2.14.4
 aiofiles>=25.1.0
