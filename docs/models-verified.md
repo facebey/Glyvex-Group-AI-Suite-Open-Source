@@ -223,7 +223,9 @@ raw evidence in `Files/Docs/design/mv1-revalidation-b12359/EVIDENCIA-MV1-B12359.
   GPU; `draft-mtp` A/B: `n_draft=1` 92.7 t/s (accept 69.6%), `n_draft=3`
   92.8 t/s (accept 36.0%), `n_draft=5` 63.2 t/s (accept 17.8%) —
   **`n_draft=1` remains the default** (equal speed, triple acceptance, less
-  speculative work). The b13004/b13005 MTP fixes measurably improved
+  speculative work). *(Superseded by the 2026-12-08/09 re-measurement below:
+  with the updated drafter the optimum moved to 2/3 depending on usage mode.)*
+  The b13004/b13005 MTP fixes measurably improved
   `n_draft=3` vs. the b13001 baseline (~84 → ~93 t/s). Open observation:
   pp measured 71–83 t/s — probable PLE lazy-read against disk during prompt
   processing; not a blocker for launching the model.
@@ -254,6 +256,33 @@ raw evidence in `Files/Docs/design/mv1-revalidation-b12359/EVIDENCIA-MV1-B12359.
   lower the ctx before adding vision. Honesty note: the 75k-token run is a
   long-prompt test, not a needles NIAH, so this entry keeps **tools and long
   context pending**.
+- **"Official Qwen4 MTP update" by Unsloth** (commit in the HF repo on
+  2026-12-07; measured 2026-12-08/09 on the updated copy, Testing instance
+  b13019): the update **rewrites only the embedded drafter block** inside the
+  GGUF itself (the 30 `nextn` tensors of `blk.40`, 567 MiB) — verified byte
+  for byte against the previous revision: the rest of shard 1 and all of shard
+  2 are identical. Re-measurements with the same recipe (ctx 128K, drafter KV
+  `q8_0`, `load_mode none`, short prompt + 3000 tokens of decode):
+  - **Without reasoning (sampling)**: the optimum moves to **`n_draft=2`**
+    (≈110 t/s, ×1.14 over the ~96 without MTP); `n_draft=1` performs like
+    turning speculation off and `n_draft=3` loses (×1.08). Under greedy the
+    optimum is `n_draft=3`: ≈185 t/s (×1.71, d2 0.945 / d3 0.931).
+  - **With reasoning on** (`thinking_enabled` + `reasoning_effort high` +
+    thinking preset): acceptance approaches greedy — reasoning text is very
+    predictable for the drafter — and the curve keeps growing up to
+    **`n_draft=3`**: 105 t/s with MTP off → 147 with n=2 (×1.39) → **165 with
+    n=3 (×1.56)**, d1 0.92 / d2 0.85 / d3 0.79.
+  - Fixed cost: the drafter adds **+1.4 GB of VRAM regardless of `n_draft`**
+    (raising `n` costs nothing: the drafter KV is already reserved at n=1).
+    `--spec-draft-p-min` makes things worse with embedded MTP (tested 75/90:
+    79.5 and 75.3 t/s vs 109.6 without the flag).
+  - Caveats: tg figures use a short repetitive-template prompt — an upper
+    bound on open text; ±5% noise with fixed seed. Full evidence lives outside
+    the repo: `C:\LLM\gguf\_archive\Qwen4-35B-A3B\` (567 MiB region +
+    manifest + tanda report).
+  - **Launcher consequence**: given the above, the `draft-mtp` default without
+    an explicit `n_draft` stops being 1 and resolves to **2 without reasoning /
+    3 with reasoning on**; explicit user values are unchanged.
 - **Not yet covered**: tools round-trips, long-context (NIAH) sessions and M4
   benchmark runs. Until those pass, this entry claims chat + vision + MTP
   only.

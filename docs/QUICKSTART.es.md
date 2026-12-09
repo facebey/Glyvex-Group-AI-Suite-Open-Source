@@ -130,7 +130,57 @@ desconocido se descarta y se reporta, nunca rompe el arranque. Detalle en
 
 La Etapa 1 cubre diagnóstico, modelos, launch/status/stop/logs, endpoints y
 benchmarks. El chat y la edición de config siguen siendo de la GUI por
-diseño; una TUI con vitales en vivo queda para una etapa posterior.
+diseño; el panel con vitales en vivo es la Etapa 2 (sección 5).
+
+## 5. TUI en vivo (opcional)
+
+Un tablero de terminal (Textual) con vitales en vivo: procesos con estado,
+inventario de modelos, detalle por proceso con sparklines y tail del log, y
+panel de bench. Mismas reglas que la CLI: es un cliente más de la API local,
+cero endpoints nuevos, misma resolución de `base_url` y mismos códigos de
+salida. Requiere la Suite ya en marcha.
+
+```bash
+pip install -r requirements-tui.lock.txt  # dependencia opcional (textual); NO forma parte del bundle empaquetado
+python -m backend.tui                     # desde la raíz del repo; --base-url para otra instancia
+```
+
+Teclas: `q` salir · `r` refrescar · `l` lanzar (selector de modelo + n_ctx
+opcional) · `s` stop al proceso seleccionado · `A` stop a todos · `Enter`
+detalle (vitals + log) · `b` panel de bench (endpoints y sets existentes).
+Se actualiza por GET cada pocos segundos — sin WebSockets ni estado local. Si
+el backend no tiene el store de métricas activo, los vitales lo dicen tal
+cual: nunca se finge un cero. Los reportes HTML de bench siguen pidiéndose
+por CLI/API.
+
+## 6. Estudio de temas (opcional)
+
+Config → «Crear un tema propio» abre un creador de temas dentro de la app:
+elegí un modo (oscuro/claro), un color base y un slider de tinte, y toda la
+app se repinta en vivo mientras ajustás. Colores avanzados, agrupados en
+Superficies / Estado / Gráficas: elegí colores propios de fondo, tarjetas,
+zonas elevadas, bordes y texto, el semáforo (`ok`/`warn`/`crit` — las barras
+de carga lo espejan) y las cinco series de gráficas por encima de la paleta
+generada — los tokens dependientes siguen tus elecciones y el panel
+WCAG sigue midiendo todo (los pares esenciales de texto bloquean el guardado;
+estado y gráficas solo avisan). Texturas: usá como presets las texturas built-in de
+Carbon/Metálico o subí una imagen propia PNG/JPG/WebP (≤2 MB), elegí dónde se
+aplica (fondo de la app y/o tarjetas) y su tamaño (mosaico / cubrir). Guardar
+escribe `data/themes/<name>/theme.css` más el archivo de textura en el formato
+de temas externos: entra al selector de temas de Config y funciona exactamente
+como un tema externo escrito a mano (POST /api/themes es el único endpoint
+nuevo; 100% local — los URLs remotas en el CSS se rechazan, las texturas viven
+dentro de la carpeta del tema). Salir sin guardar descarta el preview. Cada
+tema guardado deja además una receta `theme.json` junto a su CSS, que es lo que
+lo hace reabrible: la página /themes muestra una galería «Mis temas» donde
+podés aplicar un tema guardado, abrirlo de vuelta en el estudio para seguir
+ajustándolo, o exportar un archivo `<name>.glyvextheme.json` para compartirlo;
+Importar trae ese archivo de vuelta al estudio como preview. Todo local:
+exportar/importar es un archivo en tu disco, y los temas escritos a mano (solo
+CSS) aparecen en la galería aplicables pero sin abrir/exportar. Cada tarjeta
+tiene además un botón Borrar (con confirmación inline): elimina la carpeta del
+tema para siempre — CSS, receta y texturas; si era el tema en uso la app cae a
+dark. Renombrar es Abrir + guardar con nombre nuevo + borrar el viejo.
 
 ## Siguiente
 

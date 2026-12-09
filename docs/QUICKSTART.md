@@ -129,8 +129,56 @@ capabilities — an unknown flag is dropped and reported, never a broken launch.
 Details in [`docs/LAUNCH-FLAGS.md`](LAUNCH-FLAGS.md).
 
 Stage 1 covers diagnose, models, launch/status/stop/logs, endpoints and
-benchmarks. Chat and config editing stay in the GUI by design; a TUI with
-live vitals is a later stage.
+benchmarks. Chat and config editing stay in the GUI by design; the live-vitals
+panel is Stage 2 (section 5).
+
+## 5. Live TUI (optional)
+
+A terminal dashboard (Textual) with live vitals: processes with state, a model
+inventory, per-process detail with sparklines and a log tail, plus a bench
+panel. Same rules as the CLI: it is one more client of the local API, zero new
+endpoints, same `base_url` resolution and the same exit codes. It requires the
+Suite already running.
+
+```bash
+pip install -r requirements-tui.lock.txt  # optional dependency (textual); NOT part of the packaged bundle
+python -m backend.tui                     # from the repo root; --base-url to point elsewhere
+```
+
+Keys: `q` quit · `r` refresh · `l` launch (model picker + optional n_ctx) ·
+`s` stop the selected process · `A` stop all · `Enter` detail (vitals + log) ·
+`b` bench panel (existing endpoints and sets). It refreshes via GET every few
+seconds — no WebSockets, no local state. When the backend has no metrics store
+enabled, vitals say so plainly: a zero is never faked. HTML bench reports
+still come from the CLI/API.
+
+## 6. Theme Studio (optional)
+
+Config → "Create your own theme" opens an in-app theme creator: pick a mode
+(dark/light), a base color and a tint slider, and the whole app repaints live
+while you adjust. Advanced colors, grouped in Surfaces / Status / Charts: pick
+your own background, card, raised-area, border and text colors, the traffic
+light (`ok`/`warn`/`crit` — the load bars mirror it) and the five chart series
+on top of the generated palette — dependent tokens follow your choices and the
+WCAG panel keeps measuring everything (core text pairs block saving; status and
+chart pairs only warn). Textures: use the built-in
+Carbon/Metallic textures as presets or upload your own PNG/JPG/WebP image
+(≤2 MB), choose where it applies (app background and/or cards) and how it
+sizes (tile / cover). Saving writes `data/themes/<name>/theme.css` plus the
+texture file in the external-theme format: it joins the theme selector in
+Config and works exactly like a hand-written external theme (POST /api/themes
+is the only new endpoint; 100% local — remote URLs in the CSS are rejected,
+textures live inside the theme folder). Leaving without saving discards the
+preview. Every saved theme also keeps a `theme.json` recipe next to its CSS,
+which is what makes it re-openable: the /themes page shows a "My themes"
+gallery where you can apply a saved theme, open it back in the studio to keep
+tuning it, or export a `<name>.glyvextheme.json` file to share; Import takes
+such a file back into the studio as a preview. All local — export/import is a
+file on your disk, and themes written by hand (CSS only) appear in the gallery
+as applyable but without open/export. Each card also has a Delete button
+(inline confirmation): it removes the theme folder for good — CSS, recipe and
+textures; if it was the theme in use the app falls back to dark. Renaming is
+Open + save under a new name + delete the old one.
 
 ## Next
 

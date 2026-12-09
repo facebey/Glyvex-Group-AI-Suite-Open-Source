@@ -28,6 +28,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "3", features = ["json"] }
 
+# SEC2-22 (2026-12-07): Windows Job Object para el sidecar (ver attach_kill_on_job en
+# lib.rs). windows-sys se pinea a 0.101, la version que tauri 2.13 ya trae en el grafo:
+# la dependencia directa solo anade features al mismo paquete, el lock no suma crates.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
 [profile.release]
 codegen-units = 1
 lto = true

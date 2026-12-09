@@ -31,7 +31,8 @@ See the [Roadmap](README.md#roadmap) for broader context.
 ```bash
 # Backend (Python 3.11+) — from the repo root
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+# reproducible install, same as CI (the lock also covers requirements.txt + requirements-dev.txt)
+.venv/bin/pip install -r requirements-dev.lock.txt
 # optional: GPU (nvidia-ml-py), speech-to-text (faster-whisper), etc.
 .venv/bin/pip install -r requirements-optional.txt
 

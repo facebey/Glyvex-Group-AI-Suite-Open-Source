@@ -74,6 +74,7 @@ import kokoro_runtime as kokoro_runtime_module  # noqa: E402
 import runtime as runtime_module  # noqa: E402
 import session_tokens as session_tokens_module  # noqa: E402
 import themes as themes_module  # noqa: E402
+import brand as brand_module  # noqa: E402
 import tts as tts_module  # noqa: E402
 
 from mock_llm_server import build_mock_app, set_models_auth  # noqa: E402
@@ -281,6 +282,11 @@ async def _isolated_state(tmp_path):
     # Misma razón que session_tokens: sin redirect un test escanearía (o
     # crearía carpetas en) la data/ real del proyecto.
     themes_module.THEMES_DIR = tmp_path / "themes"
+
+    # -- brand.py: marca white-label en <DATA_DIR>/brand (BR-1) ------------
+    # Mismo aislamiento que themes: sin redirect estos tests leerían (o
+    # crearían) data/brand/ de la instancia real.
+    brand_module.BRAND_DIR = tmp_path / "brand"
 
     yield
 

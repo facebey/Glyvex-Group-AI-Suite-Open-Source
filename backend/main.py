@@ -40,6 +40,7 @@ import models
 import runtime_api
 import session_tokens
 import themes
+import brand
 import attachments
 import piper_runtime_api
 import kokoro_runtime_api
@@ -391,6 +392,7 @@ api_router.include_router(runtime_api.router, prefix="/runtime", tags=["runtime"
 api_router.include_router(hardware_api.router, prefix="/hardware", tags=["hardware"])
 api_router.include_router(agent_bridge.router, prefix="/agent-bridge", tags=["agent-bridge"])
 api_router.include_router(themes.router, prefix="/themes", tags=["themes"])
+api_router.include_router(brand.router, prefix="/brand", tags=["brand"])
 
 app.include_router(api_router)
 

@@ -8,7 +8,8 @@ import {
 import { ToastProvider } from "./components/ToastNotification.jsx";
 import { isTauri } from "./lib/tauri.js";
 import ExternalLink from "./components/ExternalLink.jsx";
-import { getStoredTheme, applyTheme, nextInList, isExternalThemeName, syncThemeLinks, THEMES, THEME_META, THEME_CHANGED_EVENT } from "./lib/theme.js";
+import { getStoredTheme, applyTheme, nextInList, isExternalThemeName, syncThemeLinks, findRememberedTheme, hasStoredThemePreference, THEMES, THEME_META, THEME_CHANGED_EVENT, THEME_LIST_CHANGED_EVENT } from "./lib/theme.js";
+import { DEFAULT_BRAND_NAME, getCachedBrand, loadBrand, setAppWindowTitle, BRAND_CHANGED_EVENT } from "./lib/brand.js";
 import MatrixRain from "./components/MatrixRain.jsx";
 import { consumeSSE } from "./lib/sse.js";
 import { runtimeSizeMb, accelOffered, accelFlavorLabel } from "./lib/runtimeSize.js";
@@ -25,6 +26,7 @@ const Benchmark = lazy(() => import("./pages/Benchmark.jsx"));
 const Monitor = lazy(() => import("./pages/Monitor.jsx"));
 const Reports = lazy(() => import("./pages/Reports.jsx"));
 const Config = lazy(() => import("./pages/Config.jsx"));
+const ThemeStudio = lazy(() => import("./pages/ThemeStudio.jsx"));
 const Provision = lazy(() => import("./pages/Provision.jsx"));
 
 const NAV_ITEMS = [
@@ -33,6 +35,7 @@ const NAV_ITEMS = [
   { to: "/benchmark", labelKey: "nav.benchmark", icon: Gauge },
   { to: "/monitor", labelKey: "nav.monitor", icon: Activity },
   { to: "/reports", labelKey: "nav.reports", icon: FileBarChart },
+  { to: "/themes", labelKey: "nav.themes", icon: Palette },
   { to: "/config", labelKey: "nav.config", icon: Settings },
 ];
 
@@ -81,7 +84,7 @@ function GlyvexAiWatermark({ size = 400 }) {
   );
 }
 
-function OnboardingScreen({ onDismiss }) {
+function OnboardingScreen({ onDismiss, brandName = DEFAULT_BRAND_NAME }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [cfg, setCfg] = useState(null);
@@ -184,7 +187,7 @@ function OnboardingScreen({ onDismiss }) {
     <div className="fixed inset-0 z-40 bg-glyvex-bg/95 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="max-w-md w-full bg-glyvex-card border border-glyvex-border rounded-lg p-6 space-y-5">
         <div>
-          <h2 className="text-lg font-semibold">{t("onboarding.title")}</h2>
+          <h2 className="text-lg font-semibold">{t("onboarding.title", { brand: brandName })}</h2>
           <p className="text-sm text-glyvex-muted mt-1">
             {t("onboarding.subtitle")}
           </p>
@@ -471,8 +474,58 @@ function Layout() {
   const [externalThemes, setExternalThemes] = useState([]);
   const [themesLoaded, setThemesLoaded] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  // BR-1: marca white-label del licenciado. Estado inicial = cache de la última
+  // corrida (así el primer pintado ya sale con la marca, sin flash default);
+  // el fetch refresca o limpia cuando el backend responde.
+  const [brand, setBrand] = useState(getCachedBrand());
+  const brandName = brand?.name || DEFAULT_BRAND_NAME;
 
   useStaleBundleGuard();
+
+  useEffect(() => {
+    let cancelled = false;
+    loadBrand().then((b) => {
+      if (!cancelled) setBrand(b);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Config → Marca guardó o borró la marca: recargar sin reiniciar (espejo
+  // del listener de THEME_CHANGED_EVENT).
+  useEffect(() => {
+    const reload = () => {
+      loadBrand().then(setBrand);
+    };
+    window.addEventListener(BRAND_CHANGED_EVENT, reload);
+    return () => {
+      window.removeEventListener(BRAND_CHANGED_EVENT, reload);
+    };
+  }, []);
+
+  // Título de ventana SOLO si hay marca: sin marca manda el título del build.
+  // hadBrandRef distingue "nunca hubo marca" (no tocar el título) de "la
+  // acabamos de quitar" (restaurar el default).
+  const hadBrandRef = useRef(false);
+  useEffect(() => {
+    if (brand?.name) {
+      hadBrandRef.current = true;
+      setAppWindowTitle(brand.name);
+    } else if (hadBrandRef.current) {
+      hadBrandRef.current = false;
+      setAppWindowTitle(DEFAULT_BRAND_NAME);
+    }
+  }, [brand]);
+
+  // El tema de la marca aplica solo si no hay preferencia guardada: quien elige
+  // un tema manda (regla de prefs de Config). applyTheme valida el nombre y si
+  // la carpeta externa no existe, el guard de themes de arriba ya cae a dark.
+  useEffect(() => {
+    if (brand?.theme && !hasStoredThemePreference()) {
+      applyTheme(brand.theme);
+    }
+  }, [brand]);
 
   useEffect(() => {
     const onThemeChanged = (e) => setTheme(e.detail);
@@ -482,17 +535,24 @@ function Layout() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/themes")
-      .then((r) => r.json())
-      .then((d) => {
-        if (!cancelled) setExternalThemes(d.themes ?? []);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setThemesLoaded(true);
-      });
+    const loadThemes = () =>
+      fetch("/api/themes")
+        .then((r) => r.json())
+        .then((d) => {
+          if (!cancelled) setExternalThemes(d.themes ?? []);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setThemesLoaded(true);
+        });
+    loadThemes();
+    // Un tema recién guardado en el Estudio (TH-3) no está en este listado
+    // hasta el refresco: el estudio publica este evento y acá volvemos a
+    // leer, para que entre al ciclo, al selector y al <link> como cualquiera.
+    window.addEventListener(THEME_LIST_CHANGED_EVENT, loadThemes);
     return () => {
       cancelled = true;
+      window.removeEventListener(THEME_LIST_CHANGED_EVENT, loadThemes);
     };
   }, []);
 
@@ -505,17 +565,22 @@ function Layout() {
     } else if (isExternalThemeName(theme)) {
       // Con el listado aún en vuelo la meta es null: al llegar, el efecto
       // vuelve a correr (depende de externalThemes) y inyecta los <link>.
-      const meta = externalThemes.find((x) => x.name === theme) ?? null;
+      // findRememberedTheme cubre la ventana entre el POST del estudio y el
+      // refresco del listado (el tema recién creado se aplica al instante).
+      const meta =
+        externalThemes.find((x) => x.name === theme) ?? findRememberedTheme(theme);
       syncThemeLinks(meta);
     }
   }, [theme, externalThemes]);
 
   // Tema externo persistido cuya carpeta ya no existe: volver a dark.
+  // Un tema recién creado (en rememberedThemes) no cuenta como ausente.
   useEffect(() => {
     if (
       themesLoaded &&
       isExternalThemeName(theme) &&
-      !externalThemes.some((x) => x.name === theme)
+      !externalThemes.some((x) => x.name === theme) &&
+      !findRememberedTheme(theme)
     ) {
       applyTheme("dark");
     }
@@ -643,7 +708,7 @@ function Layout() {
           <button
             type="button"
             onClick={() => setAboutOpen(true)}
-            title={t("about.title")}
+            title={t("about.title", { brand: brandName })}
             className="hover:text-glyvex-text transition-colors"
           >
             {t("footer.rights", { year: new Date().getFullYear() })}
@@ -653,9 +718,9 @@ function Layout() {
 
       <AutoProvisionGuard />
       {shouldShowOnboarding && !dismissed && (
-        <OnboardingScreen onDismiss={() => setDismissed(true)} />
+        <OnboardingScreen onDismiss={() => setDismissed(true)} brandName={brandName} />
       )}
-      {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
+      {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} brand={brand} />}
     </div>
   );
 }
@@ -701,6 +766,7 @@ const router = createBrowserRouter([
       { path: "monitor", element: <Monitor />, errorElement: <ChunkReloadError /> },
       { path: "reports", element: <Reports />, errorElement: <ChunkReloadError /> },
       { path: "config", element: <Config />, errorElement: <ChunkReloadError /> },
+      { path: "themes", element: <ThemeStudio />, errorElement: <ChunkReloadError /> },
       { path: "provision", element: <Provision />, errorElement: <ChunkReloadError /> },
     ],
   },

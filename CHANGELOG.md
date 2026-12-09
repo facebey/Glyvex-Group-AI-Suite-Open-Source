@@ -5,6 +5,120 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: semantic `X.Y.Z` (see README, "Versioning" section).
 
+## [Unreleased]
+
+### Added
+- **White-label branding (BR-1 Stage 2) — Brand section in Config**: the brand
+  is managed from the app without touching files. New `POST /api/brand` /
+  `DELETE /api/brand`: JSON body `{name, theme, tagline?, logo?:
+  {name, data(base64)}}` validated through the same gate as the hand-written
+  file (identity) and the theme-texture contract (logo); anything invalid is
+  422 and nothing is written. The logo has three states: present = replace,
+  explicit `null` = remove (deletes the file), field omitted = keep it.
+  `DELETE` is idempotent and cleans the `brand/` folder. The **Config → Brand**
+  section saves immediately (the brand is not part of `config.json`): name,
+  tagline, a theme picker with the built-ins plus the Studio gallery, logo
+  upload with preview (PNG/JPG/WebP ≤2 MB), remove brand, and export/import
+  `.glyvexbrand.json` (`format: "glyvex-brand-export"` v1, mirroring
+  `.glyvextheme.json`: the whole brand with the logo embedded as base64; a
+  plain `brand.json` also imports, its logo does not travel). Saving or
+  removing emits `BRAND_CHANGED_EVENT` and the open app updates its title and
+  About without restarting; the splash picks the brand up on the next start.
+  No new dependencies; the brand still never touches launcher/runtime. Design
+  in `Files/Docs/design/br1-white-label.md`.
+- **White-label branding (BR-1 Stage 1)**: a licensee can rebrand the same
+  binary through `<data-dir>/brand/brand.json` (`format: "glyvex-brand"`
+  v1): required `name` (≤48 chars), `theme` referencing an existing
+  built-in or Studio theme — colors are never re-derived from the brand —,
+  optional `logo` (PNG/JPG/WebP next to the JSON, magic bytes + ≤2 MB, same
+  contract as theme textures) and optional one-line `tagline`. New
+  `GET /api/brand` / `GET /api/brand/logo` (invalid or missing brand is a
+  normal `{present:false}` 200, never a broken app; a broken logo is a
+  warning, the brand stays present without it). Applied to the boot splash,
+  the window title (`document.title` + Tauri `setTitle` with an explicit
+  `core:window:allow-set-title` capability permission), the About dialog
+  (keeps its Glyvex links with a discreet «Made with GLYVEX AI Suite»
+  footer — support is part of the license) and the onboarding/about strings
+  via i18n `{{brand}}` interpolation (default `GlyvexAI Suite`, keys
+  unchanged). A `lib/brand.js` localStorage cache per origin (logo as a
+  ≤1 MB data URL) paints the brand from the previous run without waiting
+  for the fetch; deleting `brand.json` clears it on the next run. A
+  user-saved theme always wins over `brand.theme`. No new dependencies, no
+  CI changes; brand code never touches launcher/runtime state. Design in
+  `Files/Docs/design/br1-white-label.md`.
+- **Live TUI (G8 Stage 2)**: `python -m backend.tui` opens a terminal panel
+  (Textual) with a processes/models dashboard, per-process vitals with
+  sparklines and a log tail, and a benchmark panel. It is one more HTTP client
+  of the existing API — zero new endpoints, same base_url resolution and the
+  same exit codes (0/2/3) as the CLI. Optional dependency pinned in
+  `requirements-tui.txt` / `requirements-tui.lock.txt` (`textual` 8.2.8, MIT);
+  deliberately not part of the NSIS/AppImage bundle. Design in
+  `Files/Docs/design/g8-tui-stage2.md`.
+- **Theme Studio (TH-3 Stage 1)**: in-app theme creator at `/themes` (entry
+  from Config, no top-nav item). Three controls — dark/light mode, base color,
+  hue-tint slider — with a live preview applied over the real app and a WCAG
+  contrast panel: core text pairs below 4.5:1 block saving, secondary pairs only
+  warn. Saving writes `data/themes/<name>/theme.css` in the external-theme
+  format (TH-2 runtime untouched); new endpoint `POST /api/themes` validates the
+  contract at the door: name rules, built-in names rejected (422), required
+  `color-scheme` declaration (422), remote `url(http…)`/`@import http` rejected
+  (422, 100%-local rule), 128 KB cap (413), existing folder needs `overwrite`
+  (409) and only `theme.css` is replaced, textures preserved. Design in
+  `Files/Docs/design/th3-theme-studio.md`.
+- **Theme Studio (TH-3 Stage 2a) — editable colors and textures**: the studio
+  now has an "Advanced colors" section — color pickers for `bg`, `card`,
+  `card-hi`, `border`, `text` and `muted` layered over the generated palette
+  (derived tokens such as `bg-2`, `border-hi`, `muted-2` and the tinted veils
+  follow the chosen colors; the accent stays the wizard's base color).
+  Dependent contrast pairs keep being measured, so a custom color that breaks a
+  core pair blocks saving. A "Textures" section offers the built-in
+  Carbon/Metallic textures as presets plus uploading your own PNG/JPG/WebP image
+  (≤2 MB), with destination (app background / cards / both) and sizing (tile /
+  cover). `POST /api/themes` accepts an optional `assets` list: filenames,
+  base64 payload, magic bytes and size are validated at the door (422); assets
+  are written next to `theme.css` inside the theme folder and the CSS references
+  them relatively (`url("./file")` — served by the existing TH-2 file route,
+  100% local). The live preview uses the in-memory image; the saved CSS
+  references the file.
+- **Theme Studio (TH-3 Stage 2b) — status and chart colors**: the "Advanced
+  colors" section is now grouped into Surfaces / Status / Charts and adds
+  color pickers for `ok`, `warn`, `crit` and the five chart series
+  `chart-1`…`chart-5`. The load bars (`load-ok/warn/crit`) mirror the chosen
+  status colors, keeping one coherent traffic light across the app; structural
+  neutrals (`chart-axis/tick/grid/tip`, `load-none`) stay fixed. Their contrast
+  checks are informational only — the panel surfaces a status/chart row when it
+  drops below its target or when you touched that color, and saving is still
+  blocked only by the core text pairs. Changing the dark/light mode clears all
+  custom colors, including these. No backend changes.
+- **Theme Studio (TH-3 Stage 2c) — shareable recipes and «My themes» gallery**:
+  every theme saved from the studio now also writes a `theme.json` sidecar in
+  the theme folder — the recipe of the wizard (mode, base color, tint, custom
+  colors, texture choice), validated at the door by `POST /api/themes`
+  (unknown keys, non-hex colors, out-of-range tint, texture referencing a
+  missing asset → 422; 64 KB cap). The `/themes` page gains a «My themes»
+  gallery of the themes on this machine: Apply activates one instantly, Open
+  loads its recipe back into the wizard to keep tuning it, Export downloads a
+  shareable `<name>.glyvextheme.json` (recipe + uploaded textures embedded as
+  base64, presets referenced by name); Import reads such a file back into the
+  wizard as a preview. `GET /api/themes` now reports `hasRecipe` per theme —
+  hand-made themes (CSS only) are listed and applyable but cannot be opened or
+  exported. Re-saving without a recipe keeps the existing `theme.json` intact.
+  100% local: importing and exporting is a file on your disk, never a network
+  call.
+- **Theme Studio (TH-3 Stage 2d) — deleting themes from the gallery**: each
+  «My themes» card gains a Delete button with an inline two-click confirmation
+  (no modal). `DELETE /api/themes/{name}` removes the whole theme folder —
+  CSS, recipe and textures together, never half a folder left behind (invalid
+  or built-in names → 422, missing theme → 404). Deleting the theme in use
+  falls back to dark immediately; the gallery, Config and the theme links
+  refresh through the existing theme-list event. Renaming needs no new API:
+  Open the theme, save it under a new name, delete the old one.
+- **Theme Studio is now a full module (M9)**: «Themes» joins the navbar
+  (between Reports and Config) next to the existing entry from Config, and
+  the module is documented like the rest of the suite — module table in both
+  READMEs, a technical M9 section in `docs/modules.md` / `docs/modules.es.md`
+  and the roadmap. The feature itself is unchanged: promotion is nav + docs.
+
 ## [0.19.0] - 2026-12-06
 
 ### Added

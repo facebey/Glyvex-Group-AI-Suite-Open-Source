@@ -1,0 +1,9 @@
+# Dependencias del ENTORNO DE BUILD del sidecar (SEC2-25). NO son dependencias
+# de runtime: solo las necesitan los entornos que construyen el bundle
+# (build.ps1 / build-linux.sh / workflows windows-nsis.yml y linux-appimage.yml).
+#
+# PyInstaller va pineado (igual que el toolchain SHA de SEC2-24): 6.22.3 es la
+# version con la que se generan y verifican los bundles del ciclo en curso
+# (venv local D:\Proyectos\.venv). Subirla es un cambio deliberado y se prueba
+# con un build completo antes de pinearla aqui.
+pyinstaller==6.22.3

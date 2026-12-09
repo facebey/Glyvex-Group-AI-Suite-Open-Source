@@ -6,6 +6,7 @@
   "local": true,
   "permissions": [
     "core:default",
+    "core:window:allow-set-title",
     "sidecar-control",
     "ui-lang",
     "updater:allow-check",

@@ -5,6 +5,126 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 Versionado: semántico `X.Y.Z` (ver README, sección "Versionado").
 
+## [Unreleased]
+
+### Agregado
+- **Branding white-label (BR-1 Etapa 2) — sección Marca en Config**: la marca
+  se gestiona desde la app sin tocar archivos. Nuevos `POST /api/brand` /
+  `DELETE /api/brand`: body JSON `{name, theme, tagline?, logo?:
+  {name, data(base64)}}` validado por la misma puerta que el archivo escrito a
+  mano (identidad) y el contrato de texturas (logo); lo inválido es 422 y no
+  se escribe nada. El logo tiene tres estados: presente = reemplaza, `null`
+  explícito = lo quita (borra el archivo), campo ausente = se conserva.
+  `DELETE` es idempotente y limpia la carpeta `brand/`. La sección **Config →
+  Marca** guarda de inmediato (la marca no forma parte de `config.json`):
+  nombre, tagline, selector de tema con los built-ins más la galería del
+  Studio, subida de logo con preview (PNG/JPG/WebP ≤2 MB), quitar la marca y
+  export/import `.glyvexbrand.json` (`format: "glyvex-brand-export"` v1, espejo
+  de `.glyvextheme.json`: la marca completa con el logo embebido en base64; un
+  `brand.json` plano también importa, su logo no viaja). Guardar o quitar emite
+  `BRAND_CHANGED_EVENT` y la app abierta actualiza título y About sin reiniciar;
+  el splash toma la marca en el próximo arranque. Sin dependencias nuevas; la
+  marca sigue sin tocar launcher/runtime. Diseño en
+  `Files/Docs/design/br1-white-label.md`.
+- **Branding white-label (BR-1 Etapa 1)**: un licenciado puede rotular el
+  mismo binario con `<data-dir>/brand/brand.json` (`format: "glyvex-brand"`
+  v1): `name` obligatorio (≤48 caracteres), `theme` que referencia un tema
+  built-in o del Studio existente — los colores nunca se re-derivan de la
+  marca —, `logo` opcional (PNG/JPG/WebP junto al JSON, magic bytes + ≤2 MB,
+  el mismo contrato que las texturas de temas) y `tagline` opcional de una
+  línea. Nuevos `GET /api/brand` / `GET /api/brand/logo` (marca ausente o
+  inválida es un estado normal `{present:false}` con 200, nunca una app
+  rota; un logo roto es un warning y la marca sigue presente sin él). Se
+  aplica en el splash de arranque, el título de ventana (`document.title` +
+  `setTitle` de Tauri con permiso explícito `core:window:allow-set-title` en
+  los capabilities), el diálogo About (conserva sus links de Glyvex con un
+  pie discreto «Hecho con GLYVEX AI Suite» — el soporte es parte de la
+  licencia) y los strings de onboarding/about vía interpolación i18n
+  `{{brand}}` (default `GlyvexAI Suite`, claves sin cambios). Una cache
+  localStorage por origen en `lib/brand.js` (logo como data URL ≤1 MB) pinta
+  la marca de la corrida anterior sin esperar el fetch; borrar `brand.json`
+  la limpia en la corrida siguiente. El tema guardado por el usuario siempre
+  manda sobre `brand.theme`. Sin dependencias nuevas ni cambios de CI; el
+  código de marca nunca toca launcher/runtime. Diseño en
+  `Files/Docs/design/br1-white-label.md`.
+- **TUI en vivo (G8 Etapa 2)**: `python -m backend.tui` abre un panel de
+  terminal (Textual) con dashboard de procesos y modelos, vitales por proceso
+  con sparklines y tail del log, y panel de benchmarks. Es un cliente HTTP más
+  de la API existente — cero endpoints nuevos, misma resolución de base_url y
+  mismos códigos de salida (0/2/3) que la CLI. Dependencia opcional pineada en
+  `requirements-tui.txt` / `requirements-tui.lock.txt` (`textual` 8.2.8, MIT);
+  no entra en el bundle NSIS/AppImage a propósito. Diseño en
+  `Files/Docs/design/g8-tui-stage2.md`.
+- **Estudio de temas (TH-3 Etapa 1)**: creador de temas dentro de la app en
+  `/themes` (entrada desde Config, sin ítem en la barra superior). Tres
+  controles — modo oscuro/claro, color base y slider de tinte — con preview en
+  vivo aplicado sobre la app real y un panel de contraste WCAG: pares core de
+  texto bajo 4.5:1 bloquean el guardado, los secundarios solo avisan. Guardar
+  escribe `data/themes/<name>/theme.css` en el formato de temas externos (el
+  runtime TH-2 queda intacto); endpoint nuevo `POST /api/themes` que valida el
+  contrato en la puerta: reglas de nombre, nombres incorporados rechazados
+  (422), declaración `color-scheme` obligatoria (422), `url(http…)`/`@import
+  http` remotos rechazados (422, regla 100% local), techo de 128 KB (413),
+  carpeta existente exige `overwrite` (409) y solo se reemplaza `theme.css`,
+  las texturas se preservan. Diseño en `Files/Docs/design/th3-theme-studio.md`.
+- **Estudio de temas (TH-3 Etapa 2a) — colores editables y texturas**: el
+  estudio ahora tiene una sección «Colores avanzados»: selectores de color para
+  `bg`, `card`, `card-hi`, `border`, `text` y `muted` por encima de la paleta
+  generada (los tokens derivados —`bg-2`, `border-hi`, `muted-2`, los velos
+  tintados— siguen los colores elegidos; el acento sigue siendo el color base
+  del asistente). Los pares de contraste dependientes siguen midiéndose: un
+  color propio que rompe un par esencial bloquea Guardar. La sección «Texturas»
+  ofrece como presets las texturas built-in de Carbon/Metálico más la subida de
+  una imagen propia PNG/JPG/WebP (≤2 MB), con destino (fondo de la app /
+  tarjetas / ambos) y tamaño (mosaico / cubrir). `POST /api/themes` acepta una
+  lista opcional `assets`: nombre de archivo, payload base64, magic bytes y
+  tamaño se validan en la puerta (422); los archivos se escriben junto al
+  `theme.css` dentro de la carpeta del tema y el CSS los referencia de forma
+  relativa (`url("./archivo")` — los sirve la ruta de archivos TH-2 que ya
+  existía, 100% local). La vista previa usa la imagen en memoria; el CSS
+  guardado referencia el archivo.
+- **Estudio de temas (TH-3 Etapa 2b) — colores de estado y gráficas**: la
+  sección «Colores avanzados» ahora se agrupa en Superficies / Estado /
+  Gráficas y suma selectores para `ok`, `warn`, `crit` y las cinco series de
+  gráficas `chart-1`…`chart-5`. Las barras de carga (`load-ok/warn/crit`)
+  espejan los colores de estado elegidos, manteniendo un semáforo coherente en
+  toda la app; los neutrales estructurales (`chart-axis/tick/grid/tip`,
+  `load-none`) quedan fijos. Su comprobación de contraste es solo informativa:
+  el panel muestra una fila de estado/gráfica cuando baja de su objetivo o
+  cuando tocaste ese color, y Guardar sigue bloqueado únicamente por los pares
+  esenciales de texto. Cambiar de modo oscuro/claro limpia todos los colores
+  propios, incluidos estos. Sin cambios en el backend.
+- **Estudio de temas (TH-3 Etapa 2c) — recetas compartibles y galería «Mis
+  temas»**: todo tema guardado desde el estudio escribe ahora también un
+  sidecar `theme.json` en la carpeta del tema — la receta del asistente (modo,
+  color base, tinte, colores propios, textura), validada en la puerta por
+  `POST /api/themes` (claves desconocidas, colores que no son hex, tinte fuera
+  de rango, una textura que referencia un asset no enviado → 422; tope de
+  64 KB). La página `/themes` gana una galería «Mis temas» con los temas de
+  esta máquina: Aplicar los activa al instante, Abrir carga su receta de vuelta
+  en el asistente para seguir ajustando, Exportar baja un archivo
+  `<name>.glyvextheme.json` compartible (la receta + las texturas subidas
+  embebidas en base64; las presets se referencian por nombre); Importar lee
+  ese archivo de vuelta al asistente como preview. `GET /api/themes` ahora
+  informa `hasRecipe` por tema — los temas hechos a mano (solo CSS) se listan y
+  se pueden aplicar, pero no abrir ni exportar. Volver a guardar sin receta
+  deja la `theme.json` existente intacta. 100% local: importar y exportar es un
+  archivo en tu disco, nunca una llamada de red.
+- **Estudio de temas (TH-3 Etapa 2d) — borrar temas de la galería**: cada
+  tarjeta de «Mis temas» gana un botón Borrar con confirmación inline de dos
+  clics (sin modal). `DELETE /api/themes/{name}` elimina la carpeta del tema
+  completa — CSS, receta y texturas juntas, nunca media carpeta huérfana
+  (nombres inválidos o built-in → 422, tema inexistente → 404). Borrar el
+  tema en uso cae a dark al instante; galería, Config y enlaces de tema se
+  refrescan por el evento de listado que ya existía. Renombrar no necesita una
+  API nueva: Abrir el tema, guardarlo con un nombre nuevo y borrar el viejo.
+- **El Estudio de temas pasa a módulo completo (M9)**: «Temas» se suma a la
+  barra de navegación (entre Reports y Config), junto a la entrada existente
+  desde Config, y el módulo queda documentado como el resto de la suite —
+  tabla de módulos en ambos README, sección técnica M9 en `docs/modules.md` /
+  `docs/modules.es.md` y roadmap. La funcionalidad no cambia: la promoción es
+  nav + docs.
+
 ## [0.19.0] - 2026-12-06
 
 ### Agregado

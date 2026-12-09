@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   EXTERNAL_THEME_NAME_RE,
+  hasStoredThemePreference,
   isExternalThemeName,
   nextInList,
   nextTheme,
@@ -80,5 +81,20 @@ describe("themeHref", () => {
   it("mtime no numérico se ignora", () => {
     expect(themeHref("tex", "a.css", undefined)).toBe("/api/themes/tex/a.css");
     expect(themeHref("tex", "a.css", NaN)).toBe("/api/themes/tex/a.css");
+  });
+});
+
+describe("hasStoredThemePreference (BR-1: la marca no pisa al usuario)", () => {
+  it("sin valor guardado → false", () => {
+    vi.stubGlobal("localStorage", { getItem: () => null });
+    expect(hasStoredThemePreference()).toBe(false);
+  });
+
+  it("cualquier valor guardado cuenta, incluso inválido", () => {
+    for (const value of ["light", "Tema Externo", "basura", '"light"']) {
+      vi.stubGlobal("localStorage", { getItem: () => value });
+      expect(hasStoredThemePreference()).toBe(true);
+    }
+    vi.unstubAllGlobals();
   });
 });

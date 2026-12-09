@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./lib/i18n.js";
 import App from "./App.jsx";
 import { isTauri, onSidecarState, hasProvisionFlag, getUiLang } from "./lib/tauri.js";
+import { getCachedBrand, fetchBrand } from "./lib/brand.js";
 import { resolveSplashLang, SPLASH_TEXTS } from "./lib/splashLang.js";
 import "./index.css";
 
@@ -74,6 +75,36 @@ function BootSplash() {
       if (lang) setTexts(SPLASH_TEXTS[resolveSplashLang(lang)]);
     });
   }, []);
+  // BR-1: marca del licenciado en el splash. Se pinta desde la cache propia de
+  // este origen (escrita por fetchBrand en la corrida anterior — el localStorage
+  // del bundle es aislado del de la app) y se refresca cuando el sidecar queda
+  // running, en paralelo al listener del redirect. Sin marca ni cache: el brand
+  // kit de siempre.
+  const [brand, setBrand] = useState(() => getCachedBrand());
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten = null;
+    onSidecarState((ev) => {
+      if (ev.state === "running" && ev.url) {
+        fetchBrand(ev.url)
+          .then((b) => {
+            // null = sin marca: fetchBrand ya limpió la cache, así que el
+            // próximo arranque tampoco la muestra.
+            if (!cancelled) setBrand(b);
+          })
+          .catch(() => {});
+      }
+    })
+      .then((off) => {
+        if (cancelled) off?.();
+        else unlisten = off;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
   useEffect(() => {
     import("@tauri-apps/api/app")
       .then(({ getVersion }) => getVersion())
@@ -106,15 +137,41 @@ function BootSplash() {
         <div style={{ fontSize: "11px", letterSpacing: "4px", color: "#8a90a6", fontWeight: 500 }}>
           GLYVEX GROUP
         </div>
-        <BootLogo />
-        <div style={{ fontSize: "30px", fontWeight: 700, lineHeight: 1.15, letterSpacing: "-0.4px", marginTop: "14px", textAlign: "center" }}>
-          Glyvex
-          <br />
-          <span className="gx-splash-grad">AI Suite</span>
-        </div>
-        <div style={{ fontSize: "12.5px", color: "#8a90a6", marginTop: "2px" }}>
-          {texts.tagline}
-        </div>
+        {brand ? (
+          <>
+            {/* Con marca: solo logo del cliente si hay data URL cacheado (un
+                <img> con URL relativa resolvería contra tauri.localhost y un
+                isotipo de Glyvex sobre el nombre del cliente mentiría). */}
+            {brand.logoDataUrl && (
+              <img
+                className="gx-splash-logo"
+                src={brand.logoDataUrl}
+                alt=""
+                width={112}
+                height={112}
+                style={{ objectFit: "contain", borderRadius: "16px" }}
+              />
+            )}
+            <div style={{ fontSize: brand.name.length > 22 ? "22px" : "30px", fontWeight: 700, lineHeight: 1.15, letterSpacing: "-0.4px", marginTop: "14px", textAlign: "center", maxWidth: "560px" }}>
+              {brand.name}
+            </div>
+            <div style={{ fontSize: "12.5px", color: "#8a90a6", marginTop: "2px", textAlign: "center" }}>
+              {brand.tagline || texts.tagline}
+            </div>
+          </>
+        ) : (
+          <>
+            <BootLogo />
+            <div style={{ fontSize: "30px", fontWeight: 700, lineHeight: 1.15, letterSpacing: "-0.4px", marginTop: "14px", textAlign: "center" }}>
+              Glyvex
+              <br />
+              <span className="gx-splash-grad">AI Suite</span>
+            </div>
+            <div style={{ fontSize: "12.5px", color: "#8a90a6", marginTop: "2px" }}>
+              {texts.tagline}
+            </div>
+          </>
+        )}
         <div className="gx-splash-bar" style={{ width: "220px", height: "3px", borderRadius: "3px", background: "#1e2133", marginTop: "26px", overflow: "hidden" }}>
           <i />
         </div>

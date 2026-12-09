@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Building2, Check, Download, ExternalLink as ExternalLinkIcon, Globe, RefreshCw, Star, X } from "lucide-react";
 import { checkForUpdate, isTauri, relaunchApp, stopSidecar } from "../lib/tauri.js";
+import { DEFAULT_BRAND_NAME, brandLogoSrc } from "../lib/brand.js";
 import ExternalLink from "./ExternalLink.jsx";
 import GlyvexAiIcon from "./GlyvexAiIcon.jsx";
 
@@ -9,9 +10,13 @@ const WEB_SITE_URL = "https://ai-suite.glyvexgroup.com";
 const GROUP_URL = "https://glyvexgroup.com";
 const GITHUB_URL = "https://github.com/facebey/Glyvex-Group-AI-Suite-Open-Source";
 
-export default function AboutModal({ onClose }) {
+export default function AboutModal({ onClose, brand = null }) {
   const { t } = useTranslation();
   const [version, setVersion] = useState(null);
+  // BR-1: con marca del licenciado, la identidad grande es la suya; los links
+  // de soporte/web de abajo quedan en Glyvex (son lo que cobra la licencia).
+  const brandName = brand?.name || DEFAULT_BRAND_NAME;
+  const logoSrc = brandLogoSrc(brand);
 
   useEffect(() => {
     import("@tauri-apps/api/app")
@@ -90,14 +95,14 @@ export default function AboutModal({ onClose }) {
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={t("about.title")}
+      aria-label={t("about.title", { brand: brandName })}
     >
       <div
         className="w-full max-w-sm rounded-xl border border-glyvex-border bg-glyvex-card shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-glyvex-border">
-          <h2 className="text-sm font-semibold">{t("about.title")}</h2>
+          <h2 className="text-sm font-semibold">{t("about.title", { brand: brandName })}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -108,12 +113,36 @@ export default function AboutModal({ onClose }) {
           </button>
         </div>
         <div className="flex flex-col items-center px-4 pt-6 pb-4 gap-1.5">
-          <GlyvexAiIcon size={72} />
-          <div className="font-bold text-lg tracking-tight">
-            <span style={{ color: "#0d9488" }}>GLYVEX</span>
-            <span style={{ color: "#7c3aed" }}> AI Suite</span>
-          </div>
-          <div className="text-xs text-glyvex-bg-muted">{t("about.tagline")}</div>
+          {logoSrc ? (
+            <img
+              src={logoSrc}
+              alt=""
+              width={72}
+              height={72}
+              className="rounded-lg object-contain"
+            />
+          ) : (
+            <GlyvexAiIcon size={72} />
+          )}
+          {brand ? (
+            <>
+              <div className="font-bold text-lg tracking-tight text-center break-words max-w-full">
+                {brandName}
+              </div>
+              <div className="text-xs text-glyvex-bg-muted">
+                {brand.tagline || t("about.tagline")}
+              </div>
+              <div className="text-[11px] text-glyvex-muted-2">{t("about.madeWith")}</div>
+            </>
+          ) : (
+            <>
+              <div className="font-bold text-lg tracking-tight">
+                <span style={{ color: "#0d9488" }}>GLYVEX</span>
+                <span style={{ color: "#7c3aed" }}> AI Suite</span>
+              </div>
+              <div className="text-xs text-glyvex-bg-muted">{t("about.tagline")}</div>
+            </>
+          )}
           {version && <div className="text-xs text-glyvex-muted-2 mt-1">v{version}</div>}
         </div>
         <div className="px-4 pb-3 space-y-1">

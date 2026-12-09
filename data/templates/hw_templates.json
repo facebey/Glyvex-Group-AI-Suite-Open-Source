@@ -21,7 +21,6 @@
       "cache_type_k": "q8_0",
       "cache_type_v": "q8_0",
       "flash_attn": true,
-      "n_draft": 5,
       "gpu_mode": "gpu_only"
     }
   },

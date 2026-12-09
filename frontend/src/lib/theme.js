@@ -28,6 +28,30 @@ export const THEME_META = {
 
 export const THEME_CHANGED_EVENT = "glyvex-theme-changed";
 
+/* Temas recién creados por el Estudio (TH-3): el listado del App/Config viaja
+ * por fetch, así que un tema creado hace dos segundos no está todavía en él.
+ * Esta memoria en módulo puente ese hueco: el App puede inyectar el <link> y
+ * el fallback "carpeta ausente" no devuelve a dark antes del refresco. Es
+ * cache de sesión, no fuente de verdad: el listado real manda cuando llega. */
+const rememberedThemes = new Map();
+
+export function rememberTheme(meta) {
+  if (meta && typeof meta.name === "string") rememberedThemes.set(meta.name, meta);
+}
+
+export function findRememberedTheme(name) {
+  return rememberedThemes.get(name) ?? null;
+}
+
+/** Tema borrado de disco: sale del cache para que el guard de App.jsx lo
+ *  considere ausente y no siga inyectando un <link> muerto (Etapa 2d). */
+export function forgetTheme(name) {
+  rememberedThemes.delete(name);
+}
+
+/* Publicado tras crear un tema: quien tiene el listado en estado lo refresca. */
+export const THEME_LIST_CHANGED_EVENT = "glyvex-theme-list-changed";
+
 /** Tema actual persistido (default: dark). */
 export function getStoredTheme() {
   const stored = localStorage.getItem(THEME_KEY);
@@ -36,6 +60,13 @@ export function getStoredTheme() {
   // el App (si la carpeta desapareció, vuelve a dark ahí).
   if (isExternalThemeName(stored)) return stored;
   return "dark";
+}
+
+/** Hubo alguna vez una elección explícita del usuario (BR-1): cualquier valor
+ *  persistido cuenta, incluso inválido — quien elige un tema manda sobre la
+ *  marca, y un valor roto lo resuelve getStoredTheme, no esta lib. */
+export function hasStoredThemePreference() {
+  return localStorage.getItem(THEME_KEY) !== null;
 }
 
 /** Siguiente elemento de una lista (ciclo). Desconocido → el primero. */

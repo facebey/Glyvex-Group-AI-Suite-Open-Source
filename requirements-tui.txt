@@ -1,0 +1,10 @@
+# G8 Etapa 2 — TUI headless (Files/Docs/design/g8-tui-stage2.md §5).
+# NO entra en requirements.txt ni en el bundle del sidecar (AppImage/NSIS no
+# cambian): es un extra opcional para uso desde checkout del repo (uso SSH /
+# headless). Install determinista: requirements-tui.lock.txt (uv, regla SEC2-25).
+#
+# Auditoria 2026-12-07 (PyPI/deps.dev/FOSSA, textual 8.2.8): MIT; 9 deps
+# transitivas todas permisivas (MIT/BSD-2/PSF); sin CVEs conocidos; sin
+# telemetria ni llamadas de red en el core (la web requiere el paquete aparte
+# textual-serve, que NO usamos); testeable sin terminal real (run_test/Pilot).
+textual>=8.2.8

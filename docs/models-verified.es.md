@@ -237,7 +237,9 @@ piniada; evidencia cruda en
   con `mtmd` en GPU; A/B de `draft-mtp`: `n_draft=1` 92,7 t/s (aceptación
   69,6%), `n_draft=3` 92,8 t/s (36,0%), `n_draft=5` 63,2 t/s (17,8%) —
   **`n_draft=1` sigue siendo el default** (misma velocidad, triple
-  aceptación, menos trabajo especulativo). Los fixes MTP de b13004/b13005
+  aceptación, menos trabajo especulativo). *(Superado por la re-medición
+   2026-12-08/09 de más abajo: con el drafter actualizado el óptimo pasó a 2/3
+   según el modo de uso.)* Los fixes MTP de b13004/b13005
   mejoraron medible `n_draft=3` vs. la base b13001 (~84 → ~93 t/s).
   Observación abierta: pp medido 71–83 t/s — probable lazy-read del PLE contra
   disco durante prompt processing; no bloquea el uso del modelo.
@@ -270,6 +272,33 @@ piniada; evidencia cruda en
   al límite en la 3090 — bajar el ctx antes de sumar visión. Nota honesta: la
   corrida de 75k tokens es una prueba de prompt largo, no un NIAH con needles,
   por lo que esta entrada mantiene **tools y contexto largo pendientes**.
+- **"Official Qwen4 MTP update" de Unsloth** (commit en el repo HF del
+  2026-12-07; medido 2026-12-08/09 sobre la copia actualizada, instancia
+  Testing b13019): el update **reescribe solo el bloque drafter embebido** en
+  el propio GGUF (los 30 tensores `nextn` de `blk.40`, 567 MiB) — verado byte
+  a byte contra la revisión anterior: el resto del shard 1 y el shard 2 son
+  idénticos. Re-mediciones con la misma receta (ctx 128K, KV `q8_0` en el
+  drafter, `load_mode none`, prompt corto + 3000 tokens de decode):
+  - **Sin razonamiento (sampling)**: el óptimo pasa a **`n_draft=2`** (≈110
+    t/s, ×1,14 sobre los ~96 sin MTP); `n_draft=1` rinde igual que apagar la
+    especulación y `n_draft=3` pierde (×1,08). Con greedy el óptimo es
+    `n_draft=3`: ≈185 t/s (×1,71, d2 0,945 / d3 0,931).
+  - **Con razonamiento encendido** (`thinking_enabled` + `reasoning_effort
+    high` + preset thinking): la aceptación se acerca a la de greedy —el texto
+    de razonamiento es muy predecible para el drafter— y la curva crece hasta
+    **`n_draft=3`**: 105 t/s sin MTP → 147 con n=2 (×1,39) → **165 con n=3
+    (×1,56)**, d1 0,92 / d2 0,85 / d3 0,79.
+  - Coste fijo: el drafter suma **+1,4 GB de VRAM sea cual sea `n_draft`**
+    (subir `n` no cuesta nada: el KV del drafter ya queda reservado con
+    n=1). `--spec-draft-p-min` empeora con MTP embebido (probado 75/90: 79,5
+    y 75,3 t/s frente a 109,6 sin el flag).
+  - Caveats: los tg usan un prompt corto de plantilla repetitiva — cota alta
+    en texto abierto; ruido ±5 % con seed fijado. Evidencia completa fuera del
+    repo: `C:\LLM\gguf\_archive\Qwen4-35B-A3B\` (región de 567 MiB +
+    manifiesto + informe de tanda).
+  - **Consecuencia en el launcher**: visto aquí, el default de `draft-mtp` sin
+    `n_draft` explícito deja de ser 1 y se resuelve **2 sin razonamiento / 3
+    con razonamiento encendido**; los valores explícitos del usuario no cambian.
 - **Todavía no cubierto**: round-trips de tools, sesiones de contexto largo
   (NIAH) y corridas de benchmark M4. Hasta que pasen, esta entrada solo
   afirma chat + visión + MTP.

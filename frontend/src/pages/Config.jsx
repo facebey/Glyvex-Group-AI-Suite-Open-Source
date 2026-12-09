@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Plus, Trash2, Save, RotateCcw, ScanSearch, Copy } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Plus, Trash2, Save, RotateCcw, ScanSearch, Copy, Palette } from "lucide-react";
 import Section from "../components/ui/Section.jsx";
 import Field from "../components/ui/Field.jsx";
 import BrowseButton from "../components/ui/BrowseButton.jsx";
@@ -10,10 +11,11 @@ import MetricsDisplaySettings from "../components/MetricsDisplaySettings.jsx";
 import MetricsExportSettings from "../components/MetricsExportSettings.jsx";
 import CloudPricingSettings from "../components/CloudPricingSettings.jsx";
 import AgentBridgeSettings from "../components/AgentBridgeSettings.jsx";
+import BrandSettings from "../components/BrandSettings.jsx";
 import { CONFIG_SAVED_EVENT, PRESETS } from "../lib/metricsDisplay.js";
 import { useTranslation } from "react-i18next";
 import { formInputClasses as inputClasses } from "../lib/styles.js";
-import { applyTheme, getStoredTheme, THEME_CHANGED_EVENT } from "../lib/theme.js";
+import { applyTheme, getStoredTheme, THEME_CHANGED_EVENT, THEME_LIST_CHANGED_EVENT } from "../lib/theme.js";
 import { describeDegraded, hardwareToConfigFields, snapshotLines } from "../lib/hardware.js";
 
 // Los ejemplos de ruta siguen al SO: la app es Windows-first y ver rutas de
@@ -145,6 +147,7 @@ async function consumeScanStream(modelDirs, signal, onEvent) {
 
 export default function Config() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [config, setConfig] = useState(EMPTY_CONFIG);
   // Temas externos detectados (carpetas con .css en data/themes/):
   // aparecen en el select junto a los 5 internos, sin reiniciar.
@@ -223,14 +226,20 @@ export default function Config() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/themes")
-      .then((r) => r.json())
-      .then((d) => {
-        if (!cancelled) setExternalThemes(d.themes ?? []);
-      })
-      .catch(() => {});
+    const loadThemes = () =>
+      fetch("/api/themes")
+        .then((r) => r.json())
+        .then((d) => {
+          if (!cancelled) setExternalThemes(d.themes ?? []);
+        })
+        .catch(() => {});
+    loadThemes();
+    // Tema recién creado en el Estudio (TH-3): refrescar para que aparezca
+    // en el optgroup y pueda seleccionarse.
+    window.addEventListener(THEME_LIST_CHANGED_EVENT, loadThemes);
     return () => {
       cancelled = true;
+      window.removeEventListener(THEME_LIST_CHANGED_EVENT, loadThemes);
     };
   }, []);
 
@@ -693,9 +702,19 @@ export default function Config() {
             <p className="mt-1 text-xs text-glyvex-muted-2">
               {t("config.appPrefs.themeExternalHint")}
             </p>
+            <button
+              type="button"
+              onClick={() => navigate("/themes")}
+              className="mt-2 inline-flex items-center gap-2 rounded-md border border-glyvex-border px-3 py-1.5 text-sm text-glyvex-muted hover:border-glyvex-accent hover:text-glyvex-text"
+            >
+              <Palette className="h-4 w-4" />
+              {t("config.appPrefs.themeStudio")}
+            </button>
           </Field>
         </div>
       </Section>
+
+      <BrandSettings />
 
       <Section title={t("config.network.section")}>
         <label className="flex items-start gap-2 cursor-pointer">

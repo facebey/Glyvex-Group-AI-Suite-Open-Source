@@ -13,8 +13,10 @@
 #   ./build-linux.sh --skip-smoke
 #
 # PyInstaller NO cross-compila: este script corre en el mismo Linux donde va a
-# ejecutarse el binario (Ubuntu x64). El venv necesita los requirements del
-# backend + pyinstaller (si falta, el script lo instala solo).
+# ejecutarse el binario (Ubuntu x64). El venv necesita las deps del backend +
+# pyinstaller: instalar requirements.lock.txt (SEC2-25: pineado con hashes; ya
+# incluye pyinstaller via requirements-build.txt). Si falta PyInstaller, el
+# script instala ese lock.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,8 +44,8 @@ fi
 echo "== Python: ${PY} ($("${PY}" --version 2>&1)) =="
 
 if ! "${PY}" -c "import PyInstaller" >/dev/null 2>&1; then
-  echo "-- PyInstaller no está en el venv, instalando --"
-  "${PY}" -m pip install --quiet pyinstaller
+  echo "-- PyInstaller no está en el venv, instalando requirements.lock.txt (SEC2-25) --"
+  "${PY}" -m pip install --quiet -r "${ROOT_DIR}/requirements.lock.txt"
 fi
 
 echo "== [1/3] Build frontend =="

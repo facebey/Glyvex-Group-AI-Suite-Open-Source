@@ -408,11 +408,13 @@ class LaunchConfig(BaseModel):
     # models.py). Solo tiene sentido con spec_type="draft-mtp".
     mtp_embedded: bool = False
     # Tokens a especular por paso (--spec-draft-n-max). None = resolver por
-    # modo en build_llama_server_command: draft-mtp usa 1 y los demás modos
-    # draft 5. Medido en la tanda Qwen4-35B-A3B (RTX 3090, b13001): la
-    # cabeza MTP embebida es una sola capa nextn y los borradores largos
-    # casi no sobreviven la verificación — n=1 rinde ~96 t/s, n=3 ~84 y
-    # n=5 cae a ~70 (accept ~20%). eagle3/dflash/simple sí justifican 5.
+    # modo en build_llama_server_command: draft-mtp usa 2 en sampling y 3 con
+    # razonamiento encendido; los demás modos draft 5. Medido en las tandas
+    # Qwen4-35B-A3B (RTX 3090, b13001→b13019 con el drafter actualizado del
+    # "Official Qwen4 MTP update" de Unsloth): la cabeza MTP embebida es una
+    # sola capa nextn; en sampling n=2 rinde ~110 t/s y n=3 ya pierde, pero
+    # con razonamiento encendido la aceptación se acerca a greedy y la curva
+    # crece hasta n=3 (~165 t/s, ×1,56). eagle3/dflash/simple sí justifican 5.
     n_draft: int | None = Field(default=None, ge=1)
     # Pisos de la especulación (comunes a todos los modos draft). None = no
     # emitir (default de la build: p-min 0.00, que acepta tokens del draft
@@ -451,7 +453,7 @@ class LaunchConfig(BaseModel):
     # es -1: ese campo, al ser explícito, tiene prioridad).
     budget_tokens: int = 8192
     jinja: bool = True
-    reasoning_effort: str = "none"   # "none"|"low"|"medium"|"high"|"xhigh"
+    reasoning_effort: str = "none"   # "none"|"off"|"low"|"medium"|"high"|"xhigh"
     # Si el template soporta reasoning preservado, la build 11003 lo activa
     # por defecto y gasta tokens extra re-emitiendo el razonamiento en cada
     # turno. Este flag lo apaga.
@@ -1348,10 +1350,18 @@ def build_llama_server_command(
             cmd += ["--spec-draft-model", cfg.draft_model]
         # Con draft-mtp embebido y sin path, el propio --model ya trae los
         # tensores nextn: no se pasa ningún archivo extra.
-        # n_draft sin valor explícito = default por modo (ver el campo): los
-        # modos con cabeza MTP embebida rinden más con borradores cortos.
+        # n_draft sin valor explícito = default por modo y modo de uso (ver el
+        # campo). Con el drafter actualizado del update de Unsloth, draft-mtp
+        # rinde más con n=2 en sampling y con n=3 cuando el razonamiento está
+        # encendido (allí la aceptación se acerca a greedy y la curva sigue
+        # creciendo); los demás modos mantienen 5.
+        reasoning_on = cfg.thinking_enabled or cfg.reasoning_effort not in (
+            "none",
+            "off",
+            "",
+        )
         n_draft_max = cfg.n_draft if cfg.n_draft is not None else (
-            1 if cfg.spec_type == "draft-mtp" else 5
+            (3 if reasoning_on else 2) if cfg.spec_type == "draft-mtp" else 5
         )
         cmd += ["--spec-draft-n-max", str(n_draft_max)]
         if cfg.n_draft_min is not None:

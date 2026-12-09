@@ -52,6 +52,12 @@ struct SidecarState {
     /// sin fetch cross-origin del webview (CORS/mixed-content fuera del
     /// camino crítico).
     healthy: AtomicBool,
+    /// SEC2-22: handle del Job Object al que pertenece el sidecar (solo
+    /// Windows; ver attach_kill_on_job). Guardar aqui es lo que mantiene el
+    /// job vivo mientras la shell vive — y lo que hace que el SO mate al
+    /// backend cuando la shell muere de forma abrupta.
+    #[cfg(windows)]
+    job: Mutex<Option<JobHandle>>,
 }
 
 fn emit_state(
@@ -176,6 +182,62 @@ fn spawn_backend(exe: &Path) -> std::io::Result<Child> {
     }
 }
 
+/// SEC2-22: handle del Job Object que mantiene al sidecar. Cerrar el último
+/// handle (Drop — incluso cuando el proceso de la shell muere por crash o por
+/// el Administrador de tareas) hace que Windows termine TODOS los procesos del
+/// job: el backend y sus nietos (llama-server lanzado desde M2) no quedan
+/// huérfanos. El cierre normal sigue pasando por kill_sidecar.
+#[cfg(windows)]
+struct JobHandle(isize);
+
+#[cfg(windows)]
+impl Drop for JobHandle {
+    fn drop(&mut self) {
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.0 as *mut core::ffi::c_void);
+        }
+    }
+}
+
+/// SEC2-22: asigna el sidecar recién lanzado a un Job Object anónimo con
+/// `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Devuelve None si algo falla (el
+/// sidecar sigue funcionando con el cierre duro de siempre: esto no es
+/// motivo para abortar el arranque). El job cubre también a los procesos
+/// que el backend cree después, así que llama-server hereda la garantía.
+#[cfg(windows)]
+fn attach_kill_on_job(child: &Child) -> Option<JobHandle> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        SetInformationJobObject,
+    };
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            return None;
+        }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let limits_ok = SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &info as *const _ as *const _,
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        );
+        // Child expone su handle de proceso por AsRawHandle; el job mata a ese
+        // proceso y a todos los que heredaron el job (los nietos del backend).
+        let assigned = AssignProcessToJobObject(job, child.as_raw_handle());
+        // BOOL en windows-sys es i32: 0 = fallo.
+        if limits_ok == 0 || assigned == 0 {
+            CloseHandle(job);
+            return None;
+        }
+        Some(JobHandle(job as isize))
+    }
+}
+
 /// Extrae el puerto de una línea del stdout del sidecar. El backend imprime
 /// `#PORT_ASSIGNED:<puerto>#` justo antes de levantar uvicorn.
 fn parse_port_marker(line: &str) -> Option<u16> {
@@ -271,6 +333,13 @@ fn run_lifecycle(app: &AppHandle, state: &SidecarState) -> Result<(), String> {
                 continue;
             }
         };
+        // SEC2-22: asignar el job inmediatamente despues del spawn, antes de
+        // guardar el child. El cierre normal sigue viniendo de kill_sidecar;
+        // el job solo entra en juego si la shell muere sin correr su shutdown.
+        #[cfg(windows)]
+        {
+            *state.job.lock().unwrap() = attach_kill_on_job(&child);
+        }
         // El reader de stdout consume el marker de puerto (y desaloja la
         // pipe, que si no se lee se satura y el sidecar bloquea al escribir
         // logs de uvicorn).
@@ -549,4 +618,45 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    /// SEC2-22: cerrar el handle del Job (lo que hace la OS cuando el proceso
+    /// de la shell muere sin correr su shutdown: crash, Task Manager) debe
+    /// terminar al proceso asignado. Se simula con un cmd largo y un drop
+    /// explicito del JobHandle; el nieto llama-server hereda el job por ser
+    /// creado desde un proceso ya dentro de el.
+    #[test]
+    fn job_object_kills_assigned_process_when_job_handle_closes() {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let mut child = Command::new("cmd")
+            .args(["/C", "ping -n 30 127.0.0.1 >nul"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .expect("dummy sidecar");
+        let job = attach_kill_on_job(&child).expect("job object");
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "el proceso asignado debe seguir vivo mientras el job existe"
+        );
+        drop(job);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if child.try_wait().unwrap().is_some() {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "el job no termino al proceso asignado al cerrarse su handle"
+            );
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
 }

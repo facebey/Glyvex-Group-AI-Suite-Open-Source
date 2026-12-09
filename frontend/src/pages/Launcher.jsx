@@ -3495,7 +3495,11 @@ export default function Launcher() {
                   />
                   <Field label="reasoning_effort" flagHelp={probeHelp("--reasoning-effort")}>
                     <div className="flex gap-2 flex-wrap">
-                      {["none", "low", "medium", "high", "xhigh"].map((level) => (
+                    {/* "off" es un valor real de --reasoning-effort en el server
+                        (desactiva el razonamiento en el template, a diferencia de
+                        "none" que no emite el flag); los templates guardados con
+                        off deben resaltarse aquí. */}
+                      {["none", "off", "low", "medium", "high", "xhigh"].map((level) => (
                         <button key={level} type="button"
                             disabled={!launchConfig.jinja || thinkingUnsupported}
                           onClick={() => updateConfig({ reasoning_effort: level })}

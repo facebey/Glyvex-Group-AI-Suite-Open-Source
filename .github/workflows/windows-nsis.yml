@@ -55,8 +55,11 @@ jobs:
 
       # PyInstaller analiza los imports del sidecar: necesita el app completo
       # importable en el entorno del build (igual que el workflow Linux).
+      # SEC2-25: lock pineado con hashes (cubre requirements.txt + pyinstaller
+      # via requirements-build.txt). Antes: `-r requirements.txt pyinstaller`,
+      # donde cualquier version nueva publicada en PyPI entraba en el build sin aviso.
       - name: Dependencias del backend (para el sidecar PyInstaller)
-        run: python -m pip install --quiet -r requirements.txt pyinstaller
+        run: python -m pip install --quiet -r requirements.lock.txt
 
       # SEC2-24: toolchain pineada a SHA (equivalente al tag v1 de dtolnay/
       # rust-toolchain, unico tag del action). @stable moveria el toolchain sin

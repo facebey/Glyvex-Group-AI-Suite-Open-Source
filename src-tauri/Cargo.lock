@@ -1218,6 +1218,7 @@ dependencies = [
  "tauri-plugin-shell",
  "tauri-plugin-updater",
  "ureq",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

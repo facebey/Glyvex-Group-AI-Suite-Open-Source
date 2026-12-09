@@ -68,17 +68,50 @@ def test_draft_floors_apply_to_all_draft_modes():
 
 
 # --------------------------------------------------------------------------
-# Default n_draft por modo (fix tanda Qwen4: el antiguo default único 5
-# dejaba draft-mtp en la zona de pérdida, ~-25 t/s medidos en RTX 3090)
+# Default n_draft por modo (fix tandas Qwen4: el antiguo default único 5
+# dejaba draft-mtp en la zona de pérdida, ~-25 t/s medidos en RTX 3090; con
+# el drafter actualizado del "Official Qwen4 MTP update" el óptimo mide 2 en
+# sampling y 3 con razonamiento encendido)
 # --------------------------------------------------------------------------
 
-def test_draft_mtp_default_n_max_is_one():
-    """draft-mtp sin n_draft explícito: se resuelve a 1 — la cabeza MTP
-    embebida es una capa nextn y los borradores largos casi no se aceptan."""
+def test_draft_mtp_default_n_max_is_two_without_reasoning():
+    """draft-mtp sin n_draft explícito y sin razonamiento: se resuelve a 2 —
+    medido óptimo en sampling con la cabeza MTP actualizada (n=1 rinde igual
+    que apagar la especulación)."""
     cfg = launcher_module.LaunchConfig(model_id="m", spec_type="draft-mtp", mtp_embedded=True)
     assert cfg.n_draft is None
     cmd = _build(cfg)
-    assert cmd[cmd.index("--spec-draft-n-max") + 1] == "1"
+    assert cmd[cmd.index("--spec-draft-n-max") + 1] == "2"
+
+
+def test_draft_mtp_default_n_max_is_three_with_thinking():
+    """thinking_enabled encendido: la aceptación se acerca a greedy y la curva
+    medida sigue creciendo hasta n=3 (×1,56)."""
+    cfg = launcher_module.LaunchConfig(
+        model_id="m", spec_type="draft-mtp", mtp_embedded=True, thinking_enabled=True
+    )
+    cmd = _build(cfg)
+    assert cmd[cmd.index("--spec-draft-n-max") + 1] == "3"
+
+
+def test_draft_mtp_default_n_max_is_three_with_reasoning_effort():
+    cfg = launcher_module.LaunchConfig(
+        model_id="m", spec_type="draft-mtp", mtp_embedded=True, reasoning_effort="high"
+    )
+    cmd = _build(cfg)
+    assert cmd[cmd.index("--spec-draft-n-max") + 1] == "3"
+
+
+def test_reasoning_effort_off_is_not_reasoning_on():
+    """"off" es un valor real del server (desactiva el razonamiento en el
+    template): no cuenta como razonamiento encendido — default 2 — pero sí se
+    reenvía al comando."""
+    cfg = launcher_module.LaunchConfig(
+        model_id="m", spec_type="draft-mtp", mtp_embedded=True, reasoning_effort="off"
+    )
+    cmd = _build(cfg)
+    assert cmd[cmd.index("--reasoning-effort") + 1] == "off"
+    assert cmd[cmd.index("--spec-draft-n-max") + 1] == "2"
 
 
 def test_other_draft_modes_keep_default_five():
@@ -92,10 +125,14 @@ def test_other_draft_modes_keep_default_five():
 
 def test_explicit_n_draft_wins_over_mode_default():
     cfg = launcher_module.LaunchConfig(
-        model_id="m", spec_type="draft-mtp", mtp_embedded=True, n_draft=2
+        model_id="m",
+        spec_type="draft-mtp",
+        mtp_embedded=True,
+        thinking_enabled=True,
+        n_draft=1,
     )
     cmd = _build(cfg)
-    assert cmd[cmd.index("--spec-draft-n-max") + 1] == "2"
+    assert cmd[cmd.index("--spec-draft-n-max") + 1] == "1"
 
 
 def test_n_draft_below_one_rejected():

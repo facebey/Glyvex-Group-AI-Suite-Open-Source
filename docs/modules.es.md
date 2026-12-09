@@ -132,3 +132,93 @@ Se muestra como **tira de vitales** en el Launcher (por proceso) y como
 **sección LLM Server** en el Monitor (tiles en vivo + gráficos históricos
 desde `metrics.db`, separados por proceso). Requiere que el launcher arranque
 `llama-server` con `--metrics` (Ollama/LM Studio no lo exponen).
+
+## M9 — Theme Studio
+
+Editor de temas embebido en la app: `frontend/src/pages/ThemeStudio.jsx`
+(asistente + galería «Mis temas») con todas las reglas viviendo en el módulo
+puro `frontend/src/lib/themeStudio.js` (paleta desde modo + acento + tinte,
+contrastes WCAG, `buildRecipe`/`validateRecipe`/`buildStudioExport`/`parseStudioExport`),
+y `backend/themes.py` que implementa el formato de tema externo (TH-2).
+
+- `POST /api/themes` valida el CSS (`color-scheme` obligatorio, URLs remotas
+  rechazadas, tope de tamaño), los assets (PNG/JPG/WebP, ≤2 MB × ≤4) y la
+  receta sidecar `theme.json` (`studioVersion`, modo, hex estricto `#rrggbb`,
+  tinte entero 0–100, overrides limitados a los 14 tokens editables, texturas
+  coherentes con los assets enviados o con las presets incorporadas, tope de
+  64 KB) — todo en la puerta con 422. Re-guardar sin receta preserva la
+  existente.
+- `GET /api/themes` lista las carpetas con `swatch`, `mtime` y `hasRecipe`;
+  `GET /api/themes/{name}/{file}` sirve el CSS, las texturas y la receta.
+- `DELETE /api/themes/{name}` elimina la carpeta de tema completa (422 para
+  built-in o nombres malformados, 404 si no existe). Renombrar = Abrir +
+  guardar con un nombre nuevo + borrar el viejo.
+- Export/import: `<name>.glyvextheme.json` (`format: "glyvex-theme"`,
+  `formatVersion: 1`, receta + texturas propias embebidas en base64; las
+  texturas incorporadas se referencian por nombre). Importar lee ese archivo
+  de vuelta al asistente como preview. Todo local: un archivo en tu disco,
+  nunca una llamada de red.
+- Runtime de aplicación (App.jsx + `lib/theme.js`): clase en `html` para los
+  built-in, `<link>` para los externos (con `?v=mtime`), cache de sesión
+  `rememberedThemes`/`forgetTheme` y fallback a dark si la carpeta desaparece.
+  Entrada desde la barra de navegación («Temas») y desde Config.
+
+Diseño y etapas (1 y 2a–2d): `Files/Docs/design/th3-theme-studio.md` en el
+workspace del proyecto.
+
+### Branding white-label (BR-1 — Etapas 1 y 2)
+
+Identidad del licenciado sobre el mismo binario: `<DATA_DIR>/brand/brand.json`
+(`format: "glyvex-brand"`, `version: 1`) con `name` (1–48 caracteres
+imprimibles, obligatorio), `theme` (nombre de un tema built-in o externo
+existente — los colores se crean con el Studio, `brand.json` solo referencia
+la paleta, nunca la re-deriva), `logo` (PNG/JPG/WebP opcional en la misma
+carpeta `brand/`, magic bytes + ≤2 MB, el mismo contrato que las texturas de
+temas) y `tagline` (opcional, una línea). Una marca activa por instancia.
+
+- `GET /api/brand` responde `{present:false}` (200) si el archivo falta o es
+  inválido — la ausencia de marca es un estado normal, la app nunca se rompe;
+  un logo declarado pero roto es un warning y la marca sigue presente sin logo.
+  `GET /api/brand/logo` sirve el logo solo si la marca es válida y el logo
+  pasó la validación (404 en lo demás).
+- `backend/brand.py` nunca lee launcher/runtime/chat y el lado de modelos
+  nunca lee `brand.json`: el white-label es una capa puramente cosmética
+  (guardrail duro).
+- UI (`lib/brand.js`): una cache localStorage por origen (`glyvex-brand`, logo
+  como data URL ≤1 MB) para que la app y el splash de arranque pinten con la
+  marca de la corrida anterior y el GET a `/api/brand` la refresque o la
+  limpie (borrar `brand.json` se nota en la corrida siguiente). Se aplica en
+  el splash de arranque (`main.jsx`), el título de ventana (`document.title`
+  + `setTitle` de Tauri, permiso `core:window:allow-set-title` en ambos
+  capabilities), el modal About y los strings i18n de onboarding/about vía
+  `{{brand}}` (default `GlyvexAI Suite` — las claves no cambian). El tema
+  guardado por el usuario siempre manda sobre `brand.theme`; el About
+  conserva sus links de Glyvex con un pie discreto «Hecho con GLYVEX AI
+  Suite» — el soporte es parte de la licencia.
+- Etapa 2, endpoints de escritura: `POST /api/brand` recibe un body JSON
+  `{name, theme, tagline?, logo?: {name, data(base64)}}` — los campos de
+  identidad pasan por la misma puerta `parse_brand` que el archivo escrito a
+  mano, y el logo sigue el contrato de las texturas de temas (nombre seguro,
+  magic bytes coherentes con la extensión, ≤2 MB); lo inválido es 422 y no se
+  escribe nada. El logo tiene tres estados: presente = reemplaza (borra el
+  archivo viejo), `null` explícito = lo quita, campo ausente = lo conserva
+  (editar nombre/tagline nunca exige resubir la imagen). `DELETE /api/brand`
+  borra `brand.json` y los archivos de su logo, idempotente, respondiendo como
+  un GET sin marca. La respuesta del POST espeja la vista del GET para que la
+  UI refresque con el mismo shape.
+- Etapa 2, UI (`components/BrandSettings.jsx`, Config → Marca): guarda de
+  inmediato (botones propios — la marca no forma parte de `config.json`); el
+  selector de tema lista los built-ins más la galería externa de
+  `GET /api/themes`; subida de logo con preview (PNG/JPG/WebP ≤2 MB, validado
+  en el cliente antes del POST); quitar la marca; export/import
+  `<name>.glyvexbrand.json` (`format: "glyvex-brand-export"` v1 — la marca
+  completa con el logo embebido en base64, espejo de `.glyvextheme.json`; un
+  `brand.json` plano escrito a mano también importa, y su logo — solo un nombre
+  de archivo — no viaja). Guardar o quitar la marca emite
+  `BRAND_CHANGED_EVENT` y la app abierta recarga la marca (título, About) sin
+  reiniciar; el splash la toma en el próximo arranque desde su propia cache por
+  origen.
+- Nivel B (productName/icono/instalador por cliente en el build) está
+  planificado, no construido.
+
+Diseño: `Files/Docs/design/br1-white-label.md` en el workspace del proyecto.

@@ -1,5 +1,7 @@
 # Dependencias de desarrollo y tests. Instalar junto con las de la app:
 #   pip install -r requirements.txt -r requirements-dev.txt
+# (o todo determinista desde requirements-dev.lock.txt, pineado con hashes —
+# es lo que usa CI desde SEC2-25; regenerar con el comando de la cabecera).
 #
 # No entran en el bundle de produccion: solo sirven para correr la suite de
 # tests localmente y en CI (ver .github/workflows/ci.yml).
