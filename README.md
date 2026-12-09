@@ -70,15 +70,15 @@ Want to run it from source, or on Linux/macOS? See [Installation](#installation)
 | ![Benchmark — results](screenshots/benchmark.png)<br><sub>Benchmark: run results</sub> | ![Monitor — GPU and vitals](screenshots/monitor.png)<br><sub>Monitor: GPU, CPU and LLM server vitals</sub> |
 | ![Reports — history](screenshots/reports.png)<br><sub>Reports: benchmark history</sub> | ![Config — settings](screenshots/config.png)<br><sub>Config: backends, embedded runtime and model folders</sub> |
 
-### Installer (6 steps)
+### Installer (5 steps)
 
 A classic Windows installer: pick the folder and you're done.
 
 | | |
 |---|---|
-| ![Installer — welcome](screenshots/instalador-1.png)<br><sub>Step 1: installation wizard</sub> | ![Installer — destination folder](screenshots/instalador-2.png)<br><sub>Step 2: pick the destination folder</sub> |
-| ![Installer — confirm installation](screenshots/instalador-3.png)<br><sub>Step 3: confirm installation</sub> | ![Installer — installing](screenshots/instalador-4.png)<br><sub>Step 4: installing components</sub> |
-| ![Installer — finishing](screenshots/instalador-5.png)<br><sub>Step 5: finishing</sub> | ![Installer — completed](screenshots/instalador-6.png)<br><sub>Step 6: installed, ready to run</sub> |
+| ![Installer — welcome](screenshots/english/instalador-1.png)<br><sub>Step 1: welcome to the wizard</sub> | ![Installer — destination folder](screenshots/english/instalador-2.png)<br><sub>Step 2: you pick the destination folder</sub> |
+| ![Installer — Start Menu folder](screenshots/english/instalador-3.png)<br><sub>Step 3: Start Menu folder for the shortcuts</sub> | ![Installer — installing](screenshots/english/instalador-4.png)<br><sub>Step 4: installing components</sub> |
+| ![Installer — completed](screenshots/english/instalador-5.png)<br><sub>Step 5: installation complete — ready to run</sub> | |
 
 ### Windows SmartScreen notice
 
@@ -88,7 +88,7 @@ Since the NSIS installer is unsigned, Windows SmartScreen will show the
 
 | | |
 |---|---|
-| ![SmartScreen — Windows warning](screenshots/smartscreen-1.png)<br><sub>Windows shows the SmartScreen warning</sub> | ![SmartScreen — run anyway](screenshots/smartscreen-2.png)<br><sub>More info → Run anyway</sub> |
+| ![SmartScreen — Windows warning](screenshots/english/smartscreen-1.png)<br><sub>Windows shows the SmartScreen warning</sub> | ![SmartScreen — run anyway](screenshots/english/smartscreen-2.png)<br><sub>More info → Run anyway</sub> |
 
 ## Requirements
 
