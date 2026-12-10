@@ -22,7 +22,7 @@ Related docs: [PRIVACY.md](PRIVACY.md) · example dashboard:
 **Not exported:**
 
 - The app's own accounting: the "Session cost" and the chat/external split of
-  the Monitor's "Lifetime total" live only in the app. The engine `*_total`
+  the Monitor's "Total since first use" live only in the app. The engine `*_total`
   counters that do travel include **all** clients hitting that `llama-server`
   (the app and others).
 
@@ -181,8 +181,8 @@ are documented below.)
 ### App chat counters (`llm.app_*`)
 
 Three more series in the same measurement, **without `process_id` or `model`
-tags**: they are the app's own chat counters, **lifetime** totals (the Monitor's
-session reset never touches them), in llama.cpp format:
+tags**: they are the app's own chat counters, totals **since first use** (the
+Monitor's session reset never touches them), in llama.cpp format:
 
 | Series | Unit | What it is |
 |---|---|---|
@@ -194,7 +194,7 @@ They are written with `avg = min = max` equal to the current total, and **only
 when the value changes**, so the last published point is always the current
 total. With them a dashboard can separate the app's usage from that of other
 clients of the same model: `external = engine totals − app`. It is the same
-chat-vs-external conversion the Monitor's "Lifetime total" view shows.
+chat-vs-external conversion the Monitor's "Total since first use" view shows.
 
 ## Viewing it in Grafana
 
@@ -273,7 +273,7 @@ from(bucket: "glyvex")
 When the process restarts the counter goes back to zero and `difference()`
 yields a negative point at that moment: filter it out or ignore it.
 
-### Lifetime total: app chat vs other clients
+### Total since first use: app chat vs other clients
 
 For the all-time total (not the time range's), keep the same delta pattern but
 with `range(start: 0)`: it covers every process, absorbs restarts, and reaches
@@ -315,7 +315,7 @@ union(tables: [e, c])
 
 Coverage: the Influx history starts when export was enabled, and `llm.app_*`
 exists only from the suite version that publishes it. Before that the split is
-still visible in the app's Monitor, which does have the full lifetime total.
+still visible in the app's Monitor, which does have the full total since first use.
 
 ## Prometheus export (pull), in brief
 
@@ -326,7 +326,7 @@ exposition format with the latest hardware reading and each running
 endpoint requires `Authorization: Bearer <token>` — useful if the backend is
 exposed on the network. The `# HELP` lines in the output describe each metric.
 Alongside the per-process `glyvex_llm_*` counters it also publishes
-`glyvex_app_*`, the app's own lifetime chat counters (no labels). Telegraf
+`glyvex_app_*`, the app's own since-first-use chat counters (no labels). Telegraf
 example (the UI shows it with a "Copy" button):
 
 ```toml

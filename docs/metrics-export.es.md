@@ -24,7 +24,7 @@ Docs relacionadas: [PRIVACY.es.md](PRIVACY.es.md) · dashboard de ejemplo:
 **No se exporta:**
 
 - La contabilidad propia de la app: el "Costo de sesión" y el desglose
-  chat/externo del "Total de por vida" del Monitor viven solo en la app.
+  chat/externo del "Total desde el primer uso" del Monitor viven solo en la app.
   Los contadores `*_total` del motor que sí viajan incluyen a **todos** los
   clientes que toquen ese `llama-server` (la app y otros).
 
@@ -183,8 +183,8 @@ están más abajo.)
 ### Contadores de chat de la app (`llm.app_*`)
 
 Tres series más en la misma measurement **sin tags `process_id` ni `model`**:
-son contadores del chat de la propia app, de **por vida** (el `reset` de la
-sesión del Monitor no los toca), en formato llama.cpp:
+son contadores del chat de la propia app, **desde el primer uso** (el `reset`
+de la sesión del Monitor no los toca), en formato llama.cpp:
 
 | Serie | Unidad | Qué es |
 |---|---|---|
@@ -196,7 +196,7 @@ Se escriben con `avg = min = max` igual al total corriente y **solo cuando el
 valor cambia**, así que el último punto publicado es siempre el total actual.
 Con ellas un dashboard puede separar el uso de la app del de otros clientes del
 mismo modelo: `externo = totales del motor − app`. Es la misma conversión
-chat-vs-externo que muestra el "Total de por vida" del Monitor.
+chat-vs-externo que muestra el "Total desde el primer uso" del Monitor.
 
 ## Verlo en Grafana
 
@@ -275,7 +275,7 @@ from(bucket: "glyvex")
 Cuando el proceso reinicia, el contador vuelve a cero y `difference()` da un
 punto negativo en ese instante: filtralo o ignoralo.
 
-### Total de por vida: chat de la app vs otros clientes
+### Total desde el primer uso: chat de la app vs otros clientes
 
 Para el total acumulado (no del período), el truco es `range(start: 0)` con el
 mismo patrón de delta: cubre todos los procesos y absorbe los reinicios, desde
@@ -318,7 +318,7 @@ union(tables: [e, c])
 Cobertura: el histórico de Influx empieza cuando activaste la exportación, y
 las `llm.app_*` existen desde la versión de la suite que las publica. Antes de
 eso el desglose sigue viéndose solo en el Monitor de la app, que sí tiene el
-total de por vida completo.
+total desde el primer uso completo.
 
 ## Exportación Prometheus (pull), en breve
 
@@ -329,7 +329,7 @@ exposición Prometheus con la última lectura de hardware y de cada `llama-serve
 `Authorization: Bearer <token>` — útil si el backend queda expuesto en la red.
 Las líneas `# HELP` de la salida describen cada métrica. Junto a los
 contadores por proceso `glyvex_llm_*` también publica `glyvex_app_*`, los
-contadores de chat de por vida de la propia app (sin labels). Ejemplo para
+contadores de chat de la propia app, acumulados desde el primer uso (sin labels). Ejemplo para
 Telegraf (la UI lo muestra con botón "Copiar"):
 
 ```toml

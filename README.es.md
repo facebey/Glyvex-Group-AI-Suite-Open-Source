@@ -64,7 +64,7 @@ runtime de llama.cpp y, si querés, los modelos de voz.
 
 | | |
 |---|---|
-| ![Chat — streaming y métricas en vivo](screenshots/chat.png)<br><sub>Chat: streaming, razonamiento y métricas en vivo (t/s, TTFT)</sub> | ![Launcher — inventario de modelos](screenshots/launcher.png)<br><sub>Launcher: inventario de modelos, runtime b11827 listo</sub> |
+| ![Chat — streaming y métricas en vivo](screenshots/chat.png)<br><sub>Chat: streaming, razonamiento y métricas en vivo (t/s, TTFT)</sub> | ![Launcher — inventario de modelos](screenshots/launcher.png)<br><sub>Launcher: inventario de modelos, runtime gestionado listo</sub> |
 | ![Launcher — modo avanzado, todos los paneles](screenshots/launcher-avanzado-general.png)<br><sub>Modo Avanzado: todos los paneles de control del lanzamiento</sub> | ![Launcher — contexto y aceleración](screenshots/launcher-avanzado-contexto.png)<br><sub>Contexto hasta 64K, aceleración GPU y VRAM estimada</sub> |
 | ![Launcher — MTP, visión y LoRA](screenshots/launcher-avanzado-modulos.png)<br><sub>MTP especulativo, mmproj, LoRA y razonamiento</sub> | ![Launcher — modelo en ejecución](screenshots/launcher-online.png)<br><sub>En ejecución: t/s, MTP 70.5%, cache 86.6% y log en vivo</sub> |
 | ![Benchmark — resultados](screenshots/benchmark.png)<br><sub>Benchmark: resultados del run</sub> | ![Monitor — GPU y vitales](screenshots/monitor.png)<br><sub>Monitor: GPU, CPU y vitales del LLM server</sub> |
@@ -103,7 +103,7 @@ Al no firmar el instalador NSIS, Windows SmartScreen mostrará el aviso
   `faster-whisper`: `pip install -r requirements-optional.txt`. La lectura en
   voz alta (texto a voz) funciona de entrada en Windows (SAPI); las voces
   neuronales (Piper, Kokoro) se descargan en Ajustes → TTS. Ver
-  [`docs/speech-to-text.md`](docs/speech-to-text.md).
+  [`docs/speech-to-text.es.md`](docs/speech-to-text.es.md).
 - Al menos uno de estos backends de inferencia, según qué vayas a usar.
   **En Windows** también está el [runtime embebido](#runtime-de-inferencia-llamacpp-embebido):
   la suite descarga su propia build probada de llama.cpp, sin instalar nada
@@ -229,6 +229,16 @@ cd frontend && npm run dev -- --mode testing
 Sin ninguna variable `GLYVEX_*` definida, todo se comporta como antes:
 `DATA_DIR` es `./data` y el puerto es 7981.
 
+### 6. CLI headless (opcional, sin GUI)
+
+Para sesiones SSH o scripting, el repo incluye un cliente de terminal de la
+misma API local: corré `python -m backend.cli <comando>` desde la raíz del
+repo con el mismo Python del backend (`doctor`, `models list|scan`, `launch`,
+`status`, `stop`, `logs`, `endpoints list`, `bench run|history|show|report`).
+No agrega dependencias ni un binario nuevo — habla HTTP contra una instancia
+en marcha, y cada comando acepta `--json`. Uso completo y códigos de salida:
+[docs/QUICKSTART.es.md](docs/QUICKSTART.es.md) → «CLI headless».
+
 ## Uso básico (4 pasos)
 
 Si es la primera vez que abrís la app con `config.json` vacío (o sin el
@@ -255,18 +265,30 @@ el modelo activo, o ver su consumo de HW en vivo (`/monitor`).
 
 En **Windows** la suite puede traer su propia build probada de
 [llama.cpp](https://github.com/ggml-org/llama.cpp) para que no tengas que
-instalar nada de inferencia: pin **b11827**, en layout plano, en dos niveles:
+instalar nada de inferencia: pin **b13019** (línea v1.1.1 de llama.cpp),
+en layout plano, en dos niveles:
 
-- **motor base** (~23 MB): corre en cualquier GPU/CPU.
-- **aceleración** (~556 MB para NVIDIA + CUDA 13.4; la de AMD/Intel llega
-  en la fase B). Se elige según la familia de GPU detectada.
-- **Arquitectura CUDA** — el bundle de aceleración se elige según la
-  capacidad de cómputo de la GPU (se consulta en runtime), así que calza con
-  la tarjeta que tenés: las NVIDIA recientes (Turing/Ampere/Ada) y las más
-  antiguas (Pascal, ej. serie GTX 10) reciben la build de CUDA correcta en
-  vez de un mismatch.
+- **motor base** (~24 MB): corre en cualquier GPU/CPU.
+- **aceleración** (~0.7 GB para NVIDIA; la de AMD/Intel llega en la fase
+  B). Se elige según la **arquitectura de la GPU detectada** (RT-15, vía NVML
+  sobre todas las GPUs; el bundle debe correr en todas, así que manda la más
+  nueva). Matriz de soporte:
 
-- **Dónde vive:** `<DATA_DIR>/runtime/llama.cpp-b11827/` (exe + DLLs en la
+  | Arquitectura NVIDIA | compute capability | Bundle del runtime |
+  |---|---|---|
+  | Maxwell (GTX 900) | 5.0–5.2 | CUDA 12.x |
+  | **Pascal (GTX 10 / 1080 Ti)** | 6.0–6.1 | **CUDA 12.x** (13.x la tiró) |
+  | Volta (V100) | 7.0 | CUDA 12.x |
+  | Turing / Ampere / Ada / Hopper | 7.5–9.0 | CUDA 12.x (13.x también la soporta) |
+  | Blackwell (RTX 50) | 10.0 / 12.0 / 12.1 | **CUDA 13.5** (única arch que 12.x no compila) |
+
+  - Windows usa `win-cuda-12.4`, Linux `ubuntu-cuda-12.8` (bundle
+    autocontenido: el usuario **no** instala el CUDA Toolkit).
+  - Sin GPU/NVML detectable → default **12.x**: cubre el caso Pascal (el más
+    común) y solo fallaría en Blackwell (raro). Si no hay paquete instalable
+    para la plataforma, corre en CPU (degradado, nunca es error).
+
+- **Dónde vive:** `<DATA_DIR>/runtime/llama.cpp-b13019/` (exe + DLLs en la
   misma carpeta, porque `llama-server.exe` busca sus DLLs en su propio
   directorio). No es parte del repo: se descarga bajo demanda y se verifica
   con **sha256**.
@@ -289,10 +311,6 @@ instalar nada de inferencia: pin **b11827**, en layout plano, en dos niveles:
   tanto esas GPU corren en CPU con una nota en la UI. El modo experto
   (`binary_path`) sigue funcionando igual en cualquier plataforma.
 
-El Launcher gestiona el ciclo de vida completo del proceso: arranca,
-monitorea y detiene `llama-server` por vos. Por ahora no se adjunta a
-servers que estén corriendo afuera de la app.
-
 ## Vistas
 
 | Ruta | Vista | Contenido |
@@ -302,6 +320,7 @@ servers que estén corriendo afuera de la app.
 | `/benchmark` | Benchmark | Selección de sets (incluidos propios), run cancelable, progreso por WS, resultados |
 | `/monitor` | Monitor | Card de GPU, heatmap de cores, sparklines 60 s, sección **LLM Server** (vitales en vivo + histórico de t/s, contexto y cola por proceso), gráfico histórico HW con retención, indicador de conexión WS |
 | `/reports` | Reports | Historial de benchmarks, gráficos Recharts (t/s por prompt, TTFT vs tokens), comparación, reportes HTML |
+| `/themes` | Theme Studio | Asistente de temas (modo, color base, tinte, colores avanzados con veración WCAG, texturas), recetas compartibles y galería «Mis temas» (aplicar / abrir / exportar / importar / borrar) |
 | `/config` | Config | Backend, model_dirs, scan, tools, STT, TTS, adjuntos, templates, temas, monitor (histórico y retenciones) |
 
 ## Módulos
@@ -310,13 +329,14 @@ servers que estén corriendo afuera de la app.
 |--------|-------------|
 | **M0 — Skeleton** | Base del proyecto: FastAPI + React + config persistida en `data/config.json` con dot-notation. |
 | **M1 — Inventario** | Escanea los `model_dirs` configurados (GGUF/GGML/safetensors), extrae familia/parámetros/cuantización del nombre de archivo y lee **metadata GGUF** (arch, vocab, context, chat template, BOS/EOS), cachea en `data/models.json`. **Detecta módulos embebidos** en el propio `.gguf` (cabeza MTP/NextN `*.nextn.*` y encoder de visión) leyendo el header una sola vez. Scan incremental por `path+mtime`, progreso vía SSE, **agrupación por carpeta** con variantes (base + MTP + mmproj), tags por modelo. Si cambia el esquema de campos derivados del header (`MODELS_CACHE_SCHEMA_VERSION`), el cache se invalida una sola vez y el próximo scan recalcula todo. |
-| **M2 — Launcher** | Lanza `llama-server`/Ollama/LM Studio con `asyncio.subprocess`, templates de hardware predefinidos, logs en vivo por WebSocket (colapsa las líneas "slots idle" repetidas para no enterrar la terminal), health check async, stop/restart limpios (SIGTERM→SIGKILL). **Speculative decoding MTP/NextN:** origen del draft embebido en el modelo, sidecar detectado o path manual (UI de origen), flags `--spec-type draft-mtp` / `--spec-draft-model` / `--spec-draft-n-max` y cache types propios del draft (`--spec-draft-type-k/-v`). Arranca `llama-server` con `--metrics` (endpoint Prometheus `/metrics`) para alimentar los vitales del proceso (M8). |
-| **M3 — Chat** | Interfaz de chat OpenAI-compatible con streaming (SSE), separación de bloques `think` (razonamiento) del contenido de respuesta, métricas en vivo de t/s, TTFT y tokens generados (MetricsBar, calculadas en `stream_metrics.py` desde los `timings` de llama-server: cuenta el razonamiento y las rondas de tools sin inflar ni cortar las tasas), cancelación de generación (Esc), export a JSON/Markdown. **Conversaciones en SQLite** con árbol de mensajes (regeneraciones = ramas), búsqueda e historial. **Adjuntos:** archivos e imágenes (PDF, DOCX, PPTX, XLSX) con límites configurables y estimación de tokens. **Tool calling nativo:** loop de `tool_calls` del modelo con rondas configurables (`tools.max_rounds`) y visualización de actividad (ToolActivity). **Voz a texto:** micrófono en el composer — motor `auto` (default): **whisper.cpp** nativo si su runtime está listo, si no **faster-whisper**, si no la Web Speech API del navegador; idioma configurable, default es-AR. **Texto a voz:** botón "escuchar" en cada respuesta — motor `auto`: **Kokoro** → **Piper** → **SAPI** de Windows según qué esté listo, con caché del audio. Ver [speech-to-text.md](docs/speech-to-text.md). |
+| **M2 — Launcher** | Lanza `llama-server`/Ollama/LM Studio con `asyncio.subprocess`, templates de hardware predefinidos, logs en vivo por WebSocket (colapsa las líneas "slots idle" repetidas para no enterrar la terminal), health check async, stop/restart limpios (SIGTERM→SIGKILL). **Speculative decoding MTP/NextN:** origen del draft embebido en el modelo, sidecar detectado o path manual (UI de origen), flags `--spec-type draft-mtp` / `--spec-draft-model` / `--spec-draft-n-max` y cache types propios del draft (`--spec-draft-type-k/-v`). Arranca `llama-server` con `--metrics` (endpoint Prometheus `/metrics`) para alimentar los vitales del proceso (M8). **Card de carga del modelo:** toma baselines NVML/psutil antes de lanzar el proceso y, cuando el servidor está listo, muestra deltas medidos de RAM/VRAM, tiempo real de carga y estadísticas de carga/offload parseadas de los logs del motor (offload por dispositivo, tamaño KV); la card mantiene separación visual estricta entre datos **medidos** y **estimados** (el reparto por capas viene del log y se etiqueta como estimado; campos no parseables se omiten, nunca se inventan). **Motores externos (G3):** el Launcher además **adopta** servidores OpenAI-compatible ya levantados (un nodo Strata en la LAN, Ollama, LM Studio, vLLM) por URL con API key y selector de modelo - la Suite nunca los lanza ni los mata - y el selector de motor muestra qué backend es realmente cada endpoint. Un **guard de red local** (`netguard.py`) con un switch maestro más switches por módulo para Chat/Benchmark/Launcher conecta por default solo hosts de tu propia red: los endpoints públicos se marcan y se rechazan honestamente, y la UI externa de cada módulo aparece solo con su switch habilitado. |
+| **M3 — Chat** | Interfaz de chat OpenAI-compatible con streaming (SSE), separación de bloques `think` (razonamiento) del contenido de respuesta, métricas en vivo de t/s, TTFT y tokens generados (MetricsBar, calculadas en `stream_metrics.py` desde los `timings` de llama-server: cuenta el razonamiento y las rondas de tools sin inflar ni cortar las tasas), cancelación de generación (Esc), export a JSON/Markdown. **Conversaciones en SQLite** con árbol de mensajes (regeneraciones = ramas), búsqueda e historial. **Adjuntos:** archivos e imágenes (PDF, DOCX, PPTX, XLSX) con límites configurables y estimación de tokens. Capturas de red **`.pcap`**: se leen como digest de texto sin dependencias externas (flows, señales TCP, nombres DNS, ejemplos HTTP; PCAPNG se detecta y se sugiere exportar a `.pcap`). **Tool calling nativo:** loop de `tool_calls` del modelo con rondas configurables (`tools.max_rounds`) y visualización de actividad (ToolActivity). **Voz a texto:** micrófono en el composer — motor `auto` (default): **whisper.cpp** nativo si su runtime está listo, si no **faster-whisper**, si no la Web Speech API del navegador; idioma configurable, default es-AR. **Texto a voz:** botón "escuchar" en cada respuesta — motor `auto`: **Kokoro** → **Piper** → **SAPI** de Windows según qué esté listo, con caché del audio. Ver [speech-to-text.es.md](docs/speech-to-text.es.md). |
 | **M4 — Benchmark** | Suite de 58 prompts en 6 categorías (programación, matemática, ciencias, lógica, español, infraestructura de redes) — extensible con **sets propios** (CRUD) — corridos como `asyncio.Task` cancelable, con progreso por WebSocket, scoring por prompt (keywords automáticas, **judge LLM** opcional, score manual), reporte HTML autónomo, historial de runs en SQLite, comparación de runs y vista `/reports` con gráficos Recharts. |
-| **M5 — Monitor** | GPU (nvidia-ml-py, con control de límite de potencia/TDP)/CPU/RAM (psutil) en tiempo real vía WebSocket con buffer circular de 300 muestras, degrada a `null` sin crashear si no hay GPU NVIDIA o falta psutil. **Histórico persistente** (`metrics_store.py`): poller en segundo plano desde que arranca la app que guarda series en `data/metrics.db` (SQLite) en ventanas de 5 s, con rollup a 1 min y 1 h y retención configurable (`monitor.retention_raw_h/1m_d/1h_d`, default 48 h / 30 d / 365 d); `GET /api/metrics/series` y `/api/metrics/query` eligen la resolución según el rango pedido. |
+| **M5 — Monitor** | GPU (nvidia-ml-py, con control de límite de potencia/TDP)/CPU/RAM (psutil) en tiempo real vía WebSocket con buffer circular de 300 muestras, degrada a `null` sin crashear si no hay GPU NVIDIA o falta psutil. **Histórico persistente** (`metrics_store.py`): poller en segundo plano desde que arranca la app que guarda series en `data/metrics.db` (SQLite) en ventanas de 5 s, con rollup a 1 min y 1 h y retención configurable (`monitor.retention_raw_h/1m_d/1h_d`, default 48 h / 30 d / 365 d); `GET /api/metrics/series` y `/api/metrics/query` eligen la resolución según el rango pedido. **Alerta de "fuga creciente"** (`leak_detect.py`, B3): además de la alerta de nivel >95%, el Monitor muestra una pista ámbar cuando la VRAM de una GPU sube de forma sostenida estando la GPU en reposo — pendiente mediana ≥32 MB/min y crecimiento neto ≥256 MB en una ventana de 4 min (`monitor.leak_alert.*`); una carga de modelo o una trepa mientras la GPU genera nunca la disparan. Los veredictos viajan con cada snapshot del WS (campo `leak`) y por `GET /api/metrics/leak-alert`. |
 | **M6 — Integración final** | Widget de estado en la navbar (modelo activo + mini GPU), sistema de toasts (Context + `useReducer`), shortcuts de teclado en Chat, estado persistido en `localStorage`, onboarding para instalaciones nuevas, `/api/info` + `/api/state`. |
 | **M7 — Base de datos** | SQLAlchemy async + aiosqlite (WAL) en `data/glyvex.db`: conversaciones/mensajes (árbol), benchmark runs/results/summaries, templates de hardware, sets de prompts. Dual con JSON (`config.json`, `models.json`) para portabilidad de reportes. |
 | **M8 — Vitales del LLM server** | Poller que lee el endpoint Prometheus `/metrics` de cada `llama-server` en ejecución (`llm_metrics.py`): generación t/s, prompt processing, contexto ocupado — en builds actuales `kv_cache_tokens` fue removido y el uso sale de `GET /slots` (suma de la secuencia de los slots, con `slots_total`/`slots_busy`; en slot ocioso conserva la última conversación), con fallback a `kv_cache_tokens` en builds viejos —, **% de tokens de prompt reutilizados del caché** (`prompt_tokens_cached_total`), **% de aceptación de la decodificación especulativa MTP/draft** (`spec_decode_num_*`), pico de secuencia (`n_tokens_max` en builds actuales, `n_past_max` en anteriores) y cola de requests, con detección de reinicio (no genera picos falsos). Intervalo adaptativo: 1 s con clientes WS conectados, 5 s en segundo plano (se despierta enseguida al abrir el panel). REST `/api/llm-metrics` (procesos vivos + históricos, history por proceso, WS stream). Se muestra como **tira de vitales** en el Launcher (por proceso) y como **sección LLM Server** en el Monitor (tiles en vivo + gráficos históricos desde `metrics.db`, separados por proceso). Requiere que el launcher arranque `llama-server` con `--metrics` (Ollama/LM Studio no lo exponen). |
+| **M9 — Theme Studio** | Editor de temas embebido (`/themes`, página `ThemeStudio.jsx` + backend `themes.py`). Un asistente que elige modo (dark/light), color base y tinte mientras toda la app se repinta en vivo; colores avanzados agrupados en Superficies / Estado (`ok`/`warn`/`crit`, espejados por las barras de carga) / Gráficas (cinco series), todos medidos por un panel de contraste WCAG (los pares esenciales de texto bloquean el guardado, el resto solo informa). Texturas: presets incorporadas o PNG/JPG/WebP subidas (≤2 MB), aplicadas al fondo y/o tarjetas. Guardar escribe `data/themes/<name>/theme.css` más una **receta** `theme.json` validada en la puerta por `POST /api/themes` (hex estricto, tinte 0–100, overrides con whitelist, 64 KB); los temas externos se comportan después igual que los escritos a mano (runtime TH-2: clase html + `<link>` con fallback a dark). La galería «Mis temas» de la propia página aplica, reabre en el asistente, exporta/importa archivos compartibles `<name>.glyvextheme.json` (receta + texturas propias embebidas en base64 — un archivo en tu disco, nunca una llamada de red) y borra carpetas de tema completas. Entrada desde la barra de navegación y desde Config. |
 
 ## Voz: dictado y lectura en voz alta
 
@@ -338,7 +358,7 @@ Todo corre local; los modelos se descargan solo cuando los pedís.
   - El audio generado se cachea (LRU): volver a escuchar una respuesta es
     instantáneo.
 
-Detalle: [`docs/speech-to-text.md`](docs/speech-to-text.md).
+Detalle: [`docs/speech-to-text.es.md`](docs/speech-to-text.es.md).
 
 ## Shortcuts de teclado (Chat)
 
@@ -370,17 +390,19 @@ El chat expone al modelo dos herramientas, invocadas de forma nativa vía
 
 | A dónde ir | Qué vas a encontrar |
 |---|---|
-| [README](README.md) | Panorama completo: módulos (M0–M8), instalación, uso, seguridad y release. |
-| [`docs/QUICKSTART.md`](docs/QUICKSTART.md) | El camino más corto a tenerla corriendo: prerrequisitos, install, arranque y primera vez. |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Mapa del código: procesos, flujos de datos y dónde vive el estado. |
-| [`docs/PRIVACY.md`](docs/PRIVACY.md) | Qué sale de la máquina y qué no: 100% local, sin telemetría saliente. |
-| [`docs/modules.md`](docs/modules.md) | Detalle técnico por módulo (M0–M8). |
-| [`docs/launcher-params.md`](docs/launcher-params.md) | Referencia de parámetros de lanzamiento de `llama-server` (los que maneja el Launcher), campo por campo. |
+| [README](README.es.md) | Panorama completo: módulos (M0–M9), instalación, uso, seguridad y release. |
+| [`docs/QUICKSTART.es.md`](docs/QUICKSTART.es.md) | El camino más corto a tenerla corriendo: prerrequisitos, install, arranque y primera vez. |
+| [`docs/ARCHITECTURE.es.md`](docs/ARCHITECTURE.es.md) | Mapa del código: procesos, flujos de datos y dónde vive el estado. |
+| [`docs/PRIVACY.es.md`](docs/PRIVACY.es.md) | Qué sale de la máquina y qué no: 100% local, sin telemetría saliente. |
+| [`docs/modules.es.md`](docs/modules.es.md) | Detalle técnico por módulo (M0–M9). |
+| [`docs/launcher-params.es.md`](docs/launcher-params.es.md) | Referencia de parámetros de lanzamiento de `llama-server` (los que maneja el Launcher), campo por campo. |
 | [`docs/LAUNCH-FLAGS.md`](docs/LAUNCH-FLAGS.md) · [`docs/LAUNCH-FLAGS.es.md`](docs/LAUNCH-FLAGS.es.md) | Guía bilingüe (EN/ES) de cada flag: qué hace, impacto, default y cuándo cambiarlo. El Launcher muestra la ayuda oficial del binario bajo cada control. |
-| [`docs/speech-to-text.md`](docs/speech-to-text.md) | Micrófono del chat: Web Speech API vs Whisper local, modelos, seguridad y empaquetado. |
-| [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | Problemas frecuentes y cómo resolverlos. |
-| [`docs/searxng/README.md`](docs/searxng/README.md) | Proveedores de búsqueda web (DuckDuckGo, SearXNG, Brave, Tavily) y `tools.*`. |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Cómo contribuir: ramas, commits, tests y conventions. |
+| [`docs/models-verified.md`](docs/models-verified.md) · [`docs/models-verified.es.md`](docs/models-verified.es.md) | Registro bilingüe de modelos probados y optimizados con la Suite: cuantizaciones verificadas, configuraciones probadas con comportamiento medido, y el proceso para agregar nuevos. |
+| [`docs/speech-to-text.es.md`](docs/speech-to-text.es.md) | Micrófono del chat: Web Speech API vs Whisper local, modelos, seguridad y empaquetado. |
+| [`docs/metrics-export.es.md`](docs/metrics-export.es.md) | Exportar métricas a InfluxDB (o Prometheus pull) para monitoreo externo: campos de Config, modelo de datos, referencia de series y dashboard de ejemplo para Grafana. |
+| [`docs/TROUBLESHOOTING.es.md`](docs/TROUBLESHOOTING.es.md) | Problemas frecuentes y cómo resolverlos. |
+| [`docs/searxng/README.es.md`](docs/searxng/README.es.md) | Proveedores de búsqueda web (DuckDuckGo, SearXNG, Brave, Tavily) y `tools.*`. |
+| [`CONTRIBUTING.es.md`](CONTRIBUTING.es.md) | Cómo contribuir: ramas, commits, tests y conventions. |
 
 ## Seguridad
 
@@ -390,7 +412,7 @@ El chat expone al modelo dos herramientas, invocadas de forma nativa vía
 - **Runtime embebido** — la descarga opcional del runtime llama.cpp es la única
   excepción a "todo es local": es **explícita** (la iniciás vos), **verificada
   por sha256** contra una lista de versiones probadas, y la app no descarga
-  nada por su cuenta. Ver [PRIVACY](docs/PRIVACY.md).
+  nada por su cuenta. Ver [PRIVACY](docs/PRIVACY.es.md).
 - CORS restringido a lo que liste `GLYVEX_CORS_ORIGINS` en el entorno activo
   (default `http://localhost:5173`). Con `allow_credentials=True`, un `*` no
   funciona: los navegadores rechazan esa combinación, así que hay que listar
@@ -419,12 +441,13 @@ El chat expone al modelo dos herramientas, invocadas de forma nativa vía
 - [x] **M6** — Integración final y pulido
 - [x] **M7** — Base de datos SQLite (conversaciones, benchmarks, templates, sets)
 - [x] **M8** — Vitales del LLM server (Prometheus `/metrics`, histórico en `metrics.db`)
+- [x] **M9** — Theme Studio (editor de temas, recetas compartibles, galería «Mis temas»)
 - [ ] Aceleración GPU para AMD/Intel en el runtime embebido (Vulkan/ROCm, fase B — por hoy corre en CPU)
 - [x] **Linux x86_64 (beta, desde v0.8.1-beta)**: AppImage firmado, CI y auto-actualización — macOS llega en el futuro
 
 ## Tests
 
-Suite de tests automatizados (pytest + pytest-asyncio + httpx, ~600 tests,
+Suite de tests automatizados (pytest + pytest-asyncio + httpx,
 sin unittest, sin requests, sin GPU/modelos/red real — todo mockeado: mock
 LLM server uvicorn en `:18080`, binarios fake, SQLite en memoria):
 
@@ -468,6 +491,9 @@ git push origin main vX.Y.Z
 #    GitHub (instalador + .sig + latest.json, tabla SHA-256 en las notas)
 distribution/sync-oss.ps1
 ```
+
+El checklist completo paso a paso, con los gotchas, está en
+[docs/RELEASE-CHECKLIST.es.md](docs/RELEASE-CHECKLIST.es.md).
 
 Las notas de la release son bilingües: inglés primero y luego una sección
 `## Español`, con el link `> **Language:** [Español](#español)` al inicio

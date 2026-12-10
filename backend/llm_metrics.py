@@ -193,6 +193,22 @@ class LlmMetricsSnapshot(BaseModel):
     tg_tps_last: float | None = None
     tg_tps_last_at: str | None = None
 
+    # Mismo patrón para el prefill (LM-1): el chip del Launcher muestra
+    # decode y prefill juntos.
+    pp_tps_last: float | None = None
+    pp_tps_last_at: str | None = None
+
+    # Agregados del run actual del proceso (se reinician con los contadores).
+    # Solo para el tooltip de la tira: NO se persisten (flatten los ignora).
+    tg_tps_run_count: int | None = None
+    tg_tps_run_avg: float | None = None
+    tg_tps_run_min: float | None = None
+    tg_tps_run_max: float | None = None
+    pp_tps_run_count: int | None = None
+    pp_tps_run_avg: float | None = None
+    pp_tps_run_min: float | None = None
+    pp_tps_run_max: float | None = None
+
 
 # --------------------------------------------------------------------------
 # Tasas entre scrapes
@@ -203,6 +219,16 @@ class LlmMetricsSnapshot(BaseModel):
 class _Previous:
     wall: float
     counters: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass
+class _RunStats:
+    """Acumuladores de una tasa dentro del run actual del proceso."""
+
+    count: int = 0
+    total: float = 0.0
+    min: float | None = None
+    max: float | None = None
 
 
 def _rate(delta_num: float | None, delta_den: float | None) -> float | None:
@@ -238,20 +264,31 @@ class RateTracker:
 
     def __init__(self) -> None:
         self._prev: dict[str, _Previous] = {}
+        # Agregados por proceso y tasa (tg_tps / pp_tps) del run actual:
+        # volatile para el tooltip del Launcher, reseteados con forget() o al
+        # detectar contadores que bajan (reinicio del proceso).
+        self._runs: dict[str, dict[str, _RunStats]] = {}
 
     def forget(self, process_id: str) -> None:
         self._prev.pop(process_id, None)
+        self._runs.pop(process_id, None)
+
+    def run_stats(self, process_id: str) -> dict[str, _RunStats]:
+        return self._runs.get(process_id, {})
 
     def update(self, process_id: str, values: dict[str, float], wall: float) -> dict[str, float | None]:
         current = {k: values[k] for k in self.COUNTERS if k in values}
         prev = self._prev.get(process_id)
         # Mismo tope que los dicts del manager: un entry por proceso distinto.
         while len(self._prev) >= MAX_TRACKED_PROCESSES:
-            self._prev.pop(next(iter(self._prev)))
+            oldest = next(iter(self._prev))
+            self._prev.pop(oldest)
+            self._runs.pop(oldest, None)
         self._prev[process_id] = _Previous(wall=wall, counters=current)
 
         rates = dict(EMPTY_RATES)
         if prev is None:
+            self._runs.pop(process_id, None)
             return rates
 
         def delta(name: str) -> float | None:
@@ -262,6 +299,7 @@ class RateTracker:
         d_tokens = delta("tokens_predicted_total")
         # Cualquier contador que baja indica reinicio del proceso con el mismo id.
         if any((d := delta(n)) is not None and d < 0 for n in self.COUNTERS):
+            self._runs.pop(process_id, None)
             return rates
 
         d_wall = wall - prev.wall
@@ -280,6 +318,18 @@ class RateTracker:
             delta("spec_decode_num_accepted_tokens_total"),
             delta("spec_decode_num_draft_tokens_total"),
         )
+        # Anotar las tasas medidas del run para el tooltip (solo tg y pp; los
+        # null no cuentan: sin generación no hay promedio que inventar).
+        runs = self._runs.setdefault(process_id, {})
+        for name in ("tg_tps", "pp_tps"):
+            value = rates[name]
+            if value is None:
+                continue
+            stats = runs.setdefault(name, _RunStats())
+            stats.count += 1
+            stats.total += value
+            stats.min = value if stats.min is None else min(stats.min, value)
+            stats.max = value if stats.max is None else max(stats.max, value)
         return rates
 
 
@@ -453,6 +503,8 @@ class LlmMetricsManager:
         self._wake: asyncio.Event | None = None
         # Última tg medida por proceso: (valor, timestamp ISO).
         self._last_tg: dict[str, tuple[float, str]] = {}
+        # Última pp medida por proceso: mismo patrón (LM-1, chip prefill).
+        self._last_pp: dict[str, tuple[float, str]] = {}
         # Último estado de /slots por proceso (None = OK) para loguear solo
         # los cambios y no una línea por lectura.
         self._slots_status: dict[str, str | None] = {}
@@ -535,15 +587,31 @@ class LlmMetricsManager:
             # se informa y /slots fallaría por lo mismo.
             self.note_slots_status(info.process_id, slots_problem)
         snap = build_snapshot(info, values, rates, error, slots)
-        self.apply_last_tg(snap)
+        self.apply_last_rates(snap)
+        self.apply_run_stats(snap)
         return snap
 
-    def apply_last_tg(self, snap: LlmMetricsSnapshot) -> None:
-        if snap.tg_tps is not None:
-            self._last_tg[snap.process_id] = (snap.tg_tps, snap.timestamp)
-        last = self._last_tg.get(snap.process_id)
-        if last is not None:
-            snap.tg_tps_last, snap.tg_tps_last_at = last
+    def apply_last_rates(self, snap: LlmMetricsSnapshot) -> None:
+        for prefix, store in (("tg", self._last_tg), ("pp", self._last_pp)):
+            key = f"{prefix}_tps"
+            if getattr(snap, key) is not None:
+                store[snap.process_id] = (getattr(snap, key), snap.timestamp)
+            last = store.get(snap.process_id)
+            if last is not None:
+                setattr(snap, f"{key}_last", last[0])
+                setattr(snap, f"{key}_last_at", last[1])
+
+    def apply_run_stats(self, snap: LlmMetricsSnapshot) -> None:
+        """Agregados del run actual al snapshot, para el tooltip de la tira."""
+        runs = self.rates.run_stats(snap.process_id)
+        for key in ("tg_tps", "pp_tps"):
+            stats = runs.get(key)
+            if stats is None or stats.count == 0:
+                continue
+            setattr(snap, f"{key}_run_count", stats.count)
+            setattr(snap, f"{key}_run_avg", round(stats.total / stats.count, 1))
+            setattr(snap, f"{key}_run_min", stats.min)
+            setattr(snap, f"{key}_run_max", stats.max)
 
     def note_slots_status(self, process_id: str, problem: str | None) -> bool:
         """
@@ -594,6 +662,7 @@ class LlmMetricsManager:
         self._aggregators.pop(process_id, None)
         self.rates.forget(process_id)
         self._last_tg.pop(process_id, None)
+        self._last_pp.pop(process_id, None)
         self._slots_status.pop(process_id, None)
         self._first_seen.pop(process_id, None)
         self._last_seen.pop(process_id, None)
@@ -953,8 +1022,8 @@ async def get_consumption_all() -> dict[str, Any]:
 
     # Desglose chat vs externo (MON-5): los contadores del motor cuentan a
     # TODOS los clientes por igual; restando el total de chat propio de la app
-    # (lifetime de session_tokens, que no se reinicia con el botón Reset) el
-    # resto es consumo externo (OpenCode, API, benchmarks). Se convierte el
+    # (total desde el primer uso de session_tokens: el botón Reset no lo
+    # borra) el resto es consumo externo (OpenCode, API, benchmarks). Se convierte el
     # usage estilo OpenAI (prompt INCLUYE caché) al formato llama.cpp (fresh
     # y caché separados), las mismas unidades que los totales del motor.
     life_chat = session_tokens.session_tokens.snapshot().get("lifetime") or {}

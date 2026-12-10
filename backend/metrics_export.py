@@ -20,7 +20,8 @@ InfluxDB (push):
     A las series del motor se suman los contadores de chat de la propia app,
     sin tags de proceso: `llm.app_prompt_tokens_total`,
     `llm.app_prompt_tokens_cached_total` y `llm.app_tokens_predicted_total`
-    (totales de por vida en formato llama.cpp, prompt sin contar el caché).
+    (totales desde el primer uso en formato llama.cpp, prompt sin contar el
+    caché).
     Con ellos un dashboard puede separar el uso de la app del de otros
     clientes: externo = totales del motor − app.
 
@@ -141,7 +142,7 @@ def build_write_request(influx: dict[str, Any]) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------
-# Contadores de la app (chat de por vida)
+# Contadores de la app (chat desde el primer uso)
 # --------------------------------------------------------------------------
 
 APP_TOTAL_UNITS: dict[str, str] = {
@@ -456,14 +457,15 @@ def prometheus_text(hw: Any | None, llm_snaps: list[Any]) -> str:
               s.tokens_predicted_total, lb)
         e.add("glyvex_llm_prompt_tokens_total", "Tokens de prompt procesados desde que arrancó el proceso",
               "counter", s.prompt_tokens_total, lb)
-    # Contadores de chat de la propia app (lifetime, no por proceso): el par
-    # de los *_total del motor para separar uso de la app vs otros clientes.
+    # Contadores de chat de la propia app (desde el primer uso, no por
+    # proceso): el par de los *_total del motor para separar uso de la app
+    # vs otros clientes.
     app = app_lifetime_counters()
-    e.add("glyvex_app_prompt_tokens_total", "Tokens de prompt del chat de la app (sin caché), de por vida",
+    e.add("glyvex_app_prompt_tokens_total", "Tokens de prompt del chat de la app (sin caché, desde el primer uso)",
           "counter", app["llm.app_prompt_tokens_total"])
-    e.add("glyvex_app_prompt_tokens_cached_total", "Tokens de prompt del chat de la app servidos desde caché, de por vida",
+    e.add("glyvex_app_prompt_tokens_cached_total", "Tokens de prompt del chat de la app servidos desde caché (desde el primer uso)",
           "counter", app["llm.app_prompt_tokens_cached_total"])
-    e.add("glyvex_app_tokens_predicted_total", "Tokens generados por el chat de la app, de por vida",
+    e.add("glyvex_app_tokens_predicted_total", "Tokens generados por el chat de la app, desde el primer uso",
           "counter", app["llm.app_tokens_predicted_total"])
     return e.render()
 

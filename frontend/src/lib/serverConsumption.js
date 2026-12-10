@@ -1,6 +1,6 @@
 /**
  * MON-4: consumo total de una instancia de llama-server (todos los clientes) y
- * MON-5: total de por vida de todas las instancias.
+ * MON-5: total desde el primer uso de todas las instancias.
  *
  * El backend (/api/llm-metrics/{id}/consumption y /consumption/all) ya mergea
  * reinicios del mismo process_id; acá vive solo el mapeo al formato de
@@ -30,7 +30,7 @@ export function totalTokens(consumption) {
 }
 
 /**
- * MON-5: filas del desglose por modelo del total de por vida
+ * MON-5: filas del desglose por modelo del total desde el primer uso
  * (/consumption/all). Cada modelo trae los mismos campos que un consumo por
  * proceso, así que usageForPricing/totalTokens aplican tal cual.
  */
@@ -44,7 +44,7 @@ export function lifetimeModelRows(life, provider) {
 }
 
 /**
- * MON-5: filas del desglose por origen del total de por vida. El backend ya
+ * MON-5: filas del desglose por origen del total desde el primer uso. El backend ya
  * entrega chat y externo en formato llama.cpp (fresh/cached/generated por
  * separado), así que totalTokens/usageForPricing aplican tal cual.
  */

@@ -64,13 +64,13 @@ Want to run it from source, or on Linux/macOS? See [Installation](#installation)
 
 | | |
 |---|---|
-| ![Chat — streaming and live metrics](screenshots/chat.png)<br><sub>Chat: streaming, reasoning and live metrics (t/s, TTFT)</sub> | ![Launcher — model inventory](screenshots/launcher.png)<br><sub>Launcher: model inventory, b11827 runtime ready</sub> |
-| ![Launcher — advanced mode, all panels](screenshots/launcher-avanzado-general.png)<br><sub>Advanced mode: all launch control panels</sub> | ![Launcher — context and acceleration](screenshots/launcher-avanzado-contexto.png)<br><sub>Context up to 64K, GPU acceleration and estimated VRAM</sub> |
-| ![Launcher — MTP, vision and LoRA](screenshots/launcher-avanzado-modulos.png)<br><sub>Speculative MTP, mmproj, LoRA and reasoning</sub> | ![Launcher — model running](screenshots/launcher-online.png)<br><sub>Running: t/s, MTP 70.5%, cache 86.6% and live log</sub> |
-| ![Benchmark — results](screenshots/benchmark.png)<br><sub>Benchmark: run results</sub> | ![Monitor — GPU and vitals](screenshots/monitor.png)<br><sub>Monitor: GPU, CPU and LLM server vitals</sub> |
-| ![Reports — history](screenshots/reports.png)<br><sub>Reports: benchmark history</sub> | ![Config — settings](screenshots/config.png)<br><sub>Config: backends, embedded runtime and model folders</sub> |
+| ![Chat — empty state](screenshots/english/chat.png)<br><sub>Chat: pick a launched model, start a conversation</sub> | ![Launcher — model inventory](screenshots/english/launcher.png)<br><sub>Launcher: model inventory grouped by family, managed runtime ready</sub> |
+| ![Launcher — advanced mode, all panels](screenshots/english/launcher-avanzado-general.png)<br><sub>Advanced Mode: quantization picker and the 64K context controls</sub> | ![Launcher — context and acceleration](screenshots/english/launcher-avanzado-contexto.png)<br><sub>Sampling and server flags, estimated VRAM and the VRAM-by-context table</sub> |
+| ![Launcher — optional modules](screenshots/english/launcher-avanzado-modulos.png)<br><sub>Memory and precision options, speculative MTP and reasoning</sub> | ![Launcher — model running](screenshots/english/launcher-online.png)<br><sub>Running: server state, context usage, executed command and live log</sub> |
+| ![Benchmark — setup](screenshots/english/benchmark.png)<br><sub>Benchmark: prompt sets and the category filter</sub> | ![Monitor — GPU vitals](screenshots/english/monitor.png)<br><sub>Monitor: GPU vitals with power limit (TDP) and temperature curve</sub> |
+| ![Reports — history](screenshots/english/reports.png)<br><sub>Reports: benchmark history with the Avg Judge column</sub> | ![Config — configuration](screenshots/english/config.png)<br><sub>Config: backends, embedded runtime and model folders</sub> |
 
-### Installer (5 steps)
+### Installer
 
 A classic Windows installer: pick the folder and you're done.
 
@@ -102,7 +102,7 @@ Since the NSIS installer is unsigned, Windows SmartScreen will show the
   running from source you can also use `faster-whisper`:
   `pip install -r requirements-optional.txt`. Text-to-speech works out of the
   box on Windows (SAPI); the neural voices (Piper, Kokoro) are downloaded from
-  Settings → TTS. See [`docs/speech-to-text.md`](docs/speech-to-text.md) (Spanish).
+  Settings → TTS. See [`docs/speech-to-text.md`](docs/speech-to-text.md).
 - At least one of these inference backends, depending on what you'll use.
   **On Windows** there's also the [embedded runtime](#inference-runtime-embedded-llamacpp):
   the suite downloads its own tested build of llama.cpp, so you don't have to
@@ -229,6 +229,16 @@ cd frontend && npm run dev -- --mode testing
 With no `GLYVEX_*` variable defined, everything behaves as before:
 `DATA_DIR` is `./data` and the port is 7981.
 
+### 6. Headless CLI (optional, no GUI)
+
+For SSH sessions or scripting, the repo includes a terminal client of the same
+local API: run `python -m backend.cli <command>` from the repo root with the
+same Python as the backend (`doctor`, `models list|scan`, `launch`, `status`,
+`stop`, `logs`, `endpoints list`, `bench run|history|show|report`). It adds
+no dependencies and no new binary — it talks HTTP to a running instance, and
+every command accepts `--json`. Full usage and exit codes:
+[docs/QUICKSTART.md](docs/QUICKSTART.md) → “Headless CLI”.
+
 ## Quick start (4 steps)
 
 If it's the first time you open the app with an empty `config.json` (or with
@@ -255,17 +265,30 @@ active model, or watch its HW usage live (`/monitor`).
 
 On **Windows** the suite can bring its own tested build of
 [llama.cpp](https://github.com/ggml-org/llama.cpp) so you don't have to
-install any inference software: pin **b11827**, flat layout, in two levels:
+install any inference: pin **b13019** (llama.cpp v1.1.1 line), flat
+layout, in two levels:
 
-- **base engine** (~23 MB): runs on any GPU/CPU.
-- **acceleration** (~556 MB for NVIDIA + CUDA 13.4; the AMD/Intel one comes
-  in phase B). It's picked based on the detected GPU family.
-- **CUDA arch** — the acceleration bundle is matched to the GPU's compute
-  capability (queried at runtime), so it fits the card you have: both recent
-  (Turing/Ampere/Ada) and older (Pascal, e.g. GTX 10-series) NVIDIA cards
-  get the correct CUDA build instead of a mismatch.
+- **base engine** (~24 MB): runs on any GPU/CPU.
+- **acceleration** (~0.7 GB for NVIDIA; the AMD/Intel one arrives in phase
+  B). It is chosen by **the detected GPU architecture** (RT-15, via NVML over
+  all GPUs; the bundle must run on every card, so the newest one wins).
+  Support matrix:
 
-- **Where it lives:** `<DATA_DIR>/runtime/llama.cpp-b11827/` (exe + DLLs in
+  | NVIDIA architecture | compute capability | Runtime bundle |
+  |---|---|---|
+  | Maxwell (GTX 900) | 5.0–5.2 | CUDA 12.x |
+  | **Pascal (GTX 10 / 1080 Ti)** | 6.0–6.1 | **CUDA 12.x** (dropped by 13.x) |
+  | Volta (V100) | 7.0 | CUDA 12.x |
+  | Turing / Ampere / Ada / Hopper | 7.5–9.0 | CUDA 12.x (13.x also supports it) |
+  | Blackwell (RTX 50) | 10.0 / 12.0 / 12.1 | **CUDA 13.5** (the only arch 12.x can't build) |
+
+  - Windows uses `win-cuda-12.4`, Linux uses `ubuntu-cuda-12.8` (self-contained
+    bundle: the user does **not** install the CUDA Toolkit).
+  - No GPU/NVML detectable → default **12.x**: covers the Pascal case (the most
+    common) and would only fail on Blackwell (rare). If there is no installable
+    package for the platform, it runs on CPU (degraded, never an error).
+
+- **Where it lives:** `<DATA_DIR>/runtime/llama.cpp-b13019/` (exe + DLLs in
   the same folder, because `llama-server.exe` looks for its DLLs in its own
   directory). It's not part of the repo: it's downloaded on demand and
   verified with **sha256**.
@@ -287,10 +310,6 @@ install any inference software: pin **b11827**, flat layout, in two levels:
   then those GPUs run on CPU with a note in the UI. Expert mode
   (`binary_path`) keeps working the same on any platform.
 
-The Launcher manages the full lifecycle of the process: it starts, monitors
-and stops `llama-server` for you. It does not attach to servers running
-outside the app yet.
-
 ## Views
 
 | Route | View | Content |
@@ -300,6 +319,7 @@ outside the app yet.
 | `/benchmark` | Benchmark | Set selection (including your own), cancellable run, WS progress, results |
 | `/monitor` | Monitor | GPU card, core heatmap, 60 s sparklines, **LLM Server** section (live vitals + per-process history of t/s, context and queue), HW history chart with retention, WS connection indicator |
 | `/reports` | Reports | Benchmark history, Recharts charts (t/s per prompt, TTFT vs tokens), comparison, HTML reports |
+| `/themes` | Theme Studio | Theme wizard (mode, base color, tint, advanced colors with WCAG check, textures), shareable recipes and «My themes» gallery (apply / open / export / import / delete) |
 | `/config` | Config | Backend, model_dirs, scan, tools, STT, TTS, attachments, templates, themes, monitor (history and retention) |
 
 ## Modules
@@ -315,10 +335,10 @@ outside the app yet.
 | **M6 — Integration** | Status widget in the navbar, toasts, shortcuts, onboarding. |
 | **M7 — Database** | Async SQLite: conversations (tree), benchmarks, templates, sets. |
 | **M8 — LLM server vitals** | t/s, prompt processing, cache, MTP acceptance % from `llama-server`'s `/metrics`. |
+| **M9 — Theme Studio** | In-app theme editor (`/themes`): live-repainting wizard with WCAG contrast check, textures, shareable recipes and a «My themes» gallery. |
 
-Per-module technical detail: [`docs/modules.md`](docs/modules.md) (Spanish) ·
+Per-module technical detail: [`docs/modules.md`](docs/modules.md) ·
 Launch parameters: [`docs/launcher-params.md`](docs/launcher-params.md)
-(Spanish)
 
 ## Voice: speech-to-text and text-to-speech
 
@@ -340,7 +360,7 @@ Everything runs locally; the models are downloaded only when you ask for them.
   - `sapi`: the voices that come with Windows, zero downloads.
   - Generated audio is cached (LRU), so replaying a reply is instant.
 
-Details: [`docs/speech-to-text.md`](docs/speech-to-text.md) (Spanish).
+Details: [`docs/speech-to-text.md`](docs/speech-to-text.md).
 
 ## Keyboard shortcuts (Chat)
 
@@ -369,18 +389,18 @@ The chat exposes two tools to the model, invoked natively via `tool_calls`
 
 ## Documentation
 
-> Note: the detailed docs below are currently in **Spanish**.
-
 | Where to go | What you'll find |
 |---|---|
-| [README](README.md) | Full overview: modules (M0–M8), install, usage, security and release. |
+| [README](README.md) | Full overview: modules (M0–M9), install, usage, security and release. |
 | [`docs/QUICKSTART.md`](docs/QUICKSTART.md) | The shortest path to a running suite: prerequisites, install, startup and first run. |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Codebase map: processes, data flows and where state lives. |
 | [`docs/PRIVACY.md`](docs/PRIVACY.md) | What leaves your machine and what doesn't: 100% local, no outbound telemetry. |
-| [`docs/modules.md`](docs/modules.md) | Per-module technical detail (M0–M8). |
+| [`docs/modules.md`](docs/modules.md) | Per-module technical detail (M0–M9). |
 | [`docs/launcher-params.md`](docs/launcher-params.md) | Reference of the `llama-server` launch parameters the Launcher manages. |
 | [`docs/LAUNCH-FLAGS.md`](docs/LAUNCH-FLAGS.md) · [`docs/LAUNCH-FLAGS.es.md`](docs/LAUNCH-FLAGS.es.md) | Bilingual (EN/ES) guide for every flag: what it does, impact, default and when to change it. The Launcher shows the binary's official help under each control. |
+| [`docs/models-verified.md`](docs/models-verified.md) · [`docs/models-verified.es.md`](docs/models-verified.es.md) | Bilingual registry of models tested and optimized with the Suite: verified quantizations, proven configurations with measured behavior, and the process to add new ones. |
 | [`docs/speech-to-text.md`](docs/speech-to-text.md) | Chat microphone: Web Speech API vs local Whisper, models, security and packaging. |
+| [`docs/metrics-export.md`](docs/metrics-export.md) | Export metrics to InfluxDB (or Prometheus pull) for external monitoring: Config fields, data model, series reference and an example Grafana dashboard. |
 | [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | Common problems and how to solve them. |
 | [`docs/searxng/README.md`](docs/searxng/README.md) | Web search providers (DuckDuckGo, SearXNG, Brave, Tavily) and `tools.*`. |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to contribute: branches, commits, tests and conventions. |
@@ -422,12 +442,13 @@ The chat exposes two tools to the model, invoked natively via `tool_calls`
 - [x] **M6** — Final integration and polish
 - [x] **M7** — SQLite database (conversations, benchmarks, templates, sets)
 - [x] **M8** — LLM server vitals (Prometheus `/metrics`, history in `metrics.db`)
+- [x] **M9** — Theme Studio (theme editor, shareable recipes, «My themes» gallery)
 - [ ] GPU acceleration for AMD/Intel in the embedded runtime (Vulkan/ROCm, phase B — for now it runs on CPU)
 - [x] **Linux x86_64 (beta, since v0.8.1-beta)**: signed AppImage, CI and auto-update — macOS comes in the future
 
 ## Tests
 
-Automated test suite (pytest + pytest-asyncio + httpx, ~600 tests, no
+Automated test suite (pytest + pytest-asyncio + httpx, no
 unittest, no requests, no GPU/models/real network — everything mocked: mock
 LLM server uvicorn on `:18080`, fake binaries, in-memory SQLite):
 
@@ -471,6 +492,9 @@ git push origin main vX.Y.Z
 #    (installer + .sig + latest.json, SHA-256 table in the notes)
 distribution/sync-oss.ps1
 ```
+
+The full step-by-step checklist, with the gotchas, lives in
+[docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md).
 
 Release notes are bilingual: English first, then a `## Español` section, with
 a `> **Language:** [Español](#español)` link at the top (same pattern as this

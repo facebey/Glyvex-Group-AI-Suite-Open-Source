@@ -318,19 +318,126 @@ def test_kv_cache_tiene_prioridad_sobre_slots():
 def test_ultima_tg_se_conserva_con_el_servidor_ocioso():
     manager = llm.LlmMetricsManager()
     gen = llm.build_snapshot(_process(), {}, {**llm.EMPTY_RATES, "tg_tps": 37.2}, None)
-    manager.apply_last_tg(gen)
+    manager.apply_last_rates(gen)
     assert gen.tg_tps_last == 37.2 and gen.tg_tps_last_at == gen.timestamp
 
     idle = llm.build_snapshot(_process(), {}, dict(llm.EMPTY_RATES), None)
-    manager.apply_last_tg(idle)
+    manager.apply_last_rates(idle)
     assert idle.tg_tps is None                    # ahora no genera
     assert idle.tg_tps_last == 37.2               # pero se conserva la última
     assert idle.tg_tps_last_at == gen.timestamp
 
     otro = llm.build_snapshot(_process().model_copy(update={"process_id": "otro"}), {},
                               dict(llm.EMPTY_RATES), None)
-    manager.apply_last_tg(otro)
+    manager.apply_last_rates(otro)
     assert otro.tg_tps_last is None               # no se mezcla entre procesos
+
+
+def test_ultima_pp_se_conserva_con_el_servidor_ocioso():
+    # LM-1: espejo del caso tg para el prefill.
+    manager = llm.LlmMetricsManager()
+    gen = llm.build_snapshot(_process(), {}, {**llm.EMPTY_RATES, "pp_tps": 1948.6}, None)
+    manager.apply_last_rates(gen)
+    assert gen.pp_tps_last == 1948.6 and gen.pp_tps_last_at == gen.timestamp
+
+    idle = llm.build_snapshot(_process(), {}, dict(llm.EMPTY_RATES), None)
+    manager.apply_last_rates(idle)
+    assert idle.pp_tps_last == 1948.6
+    assert idle.pp_tps_last_at == gen.timestamp
+    # Volatile por diseño: nada de esto entra al histórico/Influx.
+    flat = llm.flatten_llm_snapshot(gen)
+    assert "llm.pp_tps_last" not in flat
+    assert "llm.pp_tps_run_avg" not in flat
+
+
+def test_run_stats_acumula_tg_y_pp():
+    tracker = llm.RateTracker()
+    pid = "proc-test"  # mismo id que _process(): el manager indexa por process_id
+    tracker.update(pid, {
+        "tokens_predicted_total": 0, "tokens_predicted_seconds_total": 0,
+        "prompt_tokens_total": 0, "prompt_seconds_total": 0,
+    }, 1000.0)
+    # Run con tres mediciones de ambas tasas (valores elegidos para dar tasas limpias).
+    tracker.update(pid, {
+        "tokens_predicted_total": 100, "tokens_predicted_seconds_total": 1,   # tg 100.0
+        "prompt_tokens_total": 1000, "prompt_seconds_total": 1,              # pp 1000.0
+    }, 1001.0)
+    tracker.update(pid, {
+        "tokens_predicted_total": 160, "tokens_predicted_seconds_total": 1.6, # tg delta 60/0.6 = 100
+        "prompt_tokens_total": 2200, "prompt_seconds_total": 2.0,            # pp delta 1200/1.0 = 1200
+    }, 1002.0)
+    tracker.update(pid, {
+        "tokens_predicted_total": 230, "tokens_predicted_seconds_total": 2.3, # tg delta 70/0.7 = 100
+        "prompt_tokens_total": 2500, "prompt_seconds_total": 2.25,           # pp delta 300/0.25 = 1200
+    }, 1003.0)
+    runs = tracker.run_stats(pid)
+    assert runs["tg_tps"].count == 3
+    assert runs["tg_tps"].min == 100.0 and runs["tg_tps"].max == 100.0
+    assert runs["pp_tps"].count == 3
+    assert runs["pp_tps"].min == 1000.0 and runs["pp_tps"].max == 1200.0
+
+    # El manager propaga los agregados al snapshot (avg redondeado a 1 decimal).
+    manager = llm.LlmMetricsManager()
+    snap = llm.build_snapshot(
+        _process(), {},
+        {**llm.EMPTY_RATES, "tg_tps": 100.0, "pp_tps": 1200.0}, None,
+    )
+    manager.rates = tracker
+    manager.apply_run_stats(snap)
+    assert snap.tg_tps_run_count == 3
+    assert snap.tg_tps_run_avg == 100.0
+    assert snap.pp_tps_run_min == 1000.0 and snap.pp_tps_run_max == 1200.0
+
+
+def test_run_stats_se_resetean_al_bajar_contadores():
+    tracker = llm.RateTracker()
+    tracker.update("p", {
+        "tokens_predicted_total": 100, "tokens_predicted_seconds_total": 1,
+        "prompt_tokens_total": 1000, "prompt_seconds_total": 1,
+    }, 1000.0)
+    assert tracker.run_stats("p") == {}  # 1er scrape: sin tasa, sin run
+
+    tracker.update("p", {
+        "tokens_predicted_total": 200, "tokens_predicted_seconds_total": 2,
+        "prompt_tokens_total": 2000, "prompt_seconds_total": 2,
+    }, 1001.0)
+    assert tracker.run_stats("p")["tg_tps"].count == 1
+
+    # Reinicio del proceso con el mismo id: contadores hacia abajo -> run nuevo.
+    rates = tracker.update("p", {
+        "tokens_predicted_total": 10, "tokens_predicted_seconds_total": 0.1,
+        "prompt_tokens_total": 50, "prompt_seconds_total": 0.05,
+    }, 1002.0)
+    assert rates["tg_tps"] is None and rates["pp_tps"] is None
+    assert tracker.run_stats("p") == {}
+
+
+def test_run_stats_sin_generacion_no_cuentan_y_forget_los_suelta():
+    tracker = llm.RateTracker()
+    base = {
+        "tokens_predicted_total": 100, "tokens_predicted_seconds_total": 1,
+        "prompt_tokens_total": 1000, "prompt_seconds_total": 1,
+    }
+    tracker.update("p", base, 1000.0)
+    tracker.update("p", base, 1005.0)          # ocioso: tasas null, no annotables
+    assert tracker.run_stats("p") == {}
+
+    tracker.update("p", {
+        "tokens_predicted_total": 200, "tokens_predicted_seconds_total": 2,
+        "prompt_tokens_total": 2000, "prompt_seconds_total": 2,
+    }, 1006.0)
+    assert tracker.run_stats("p")["tg_tps"].count == 1
+    tracker.forget("p")
+    assert tracker.run_stats("p") == {}
+
+    # _forget_process del manager suelta también los últimos valores.
+    manager = llm.LlmMetricsManager()
+    gen = llm.build_snapshot(_process(), {}, {**llm.EMPTY_RATES, "tg_tps": 9.0, "pp_tps": 90.0}, None)
+    manager.apply_last_rates(gen)
+    manager._forget_process(gen.process_id)
+    fresh = llm.build_snapshot(_process(), {}, dict(llm.EMPTY_RATES), None)
+    manager.apply_last_rates(fresh)
+    assert fresh.tg_tps_last is None and fresh.pp_tps_last is None
 
 
 def test_aviso_de_slots_solo_en_cambios(caplog):

@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 
 // MON-4: tokens acumulados por instancia de llama-server (todos los clientes,
 // reinicios mergeados por el backend) vs precios de nube de referencia.
-// MON-5: total de por vida de todas las instancias (/consumption/all).
+// MON-5: total desde el primer uso de todas las instancias (/consumption/all).
 const POLL_MS = 10_000;
 const PROVIDER_KEY = "glyvex_server_consumption_provider";
 
@@ -47,7 +47,7 @@ export default function ServerConsumptionPanel() {
       const merged = [...(list.live || []), ...(list.stored || [])];
       setEntries(merged);
       // El gran total (MON-5) se pide siempre, aunque no haya procesos vivos:
-      // el histórico de por vida sobrevive a que la lista quede vacía.
+      // el histórico desde el primer uso sobrevive a que la lista quede vacía.
       const all = await fetch("/api/llm-metrics/consumption/all", { signal });
       if (all.ok) setLife(await all.json());
       const current =
@@ -123,7 +123,8 @@ export default function ServerConsumptionPanel() {
       icon={Server}
       title={t("monitor.serverConsumption.title")}
       storageKey="monitor_panel_server_consumption"
-      // Chip con el ahorro de por vida en el header: visible aun colapsado
+      // Chip con el ahorro acumulado desde el primer uso en el header: visible
+      // aun colapsado
       // (slot headerRight de CollapsiblePanel).
       headerRight={hasLife && provider && lifeCost > 0 ? <SavingsChip cost={lifeCost} currency={pricing.currency} /> : undefined}
     >

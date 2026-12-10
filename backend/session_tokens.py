@@ -7,8 +7,9 @@ local y cuánto habría costado en la nube (precios de config.cloud_pricing).
 - Solo cuenta el chat: el benchmark es prueba deliberada, no uso.
 - Se persiste en <DATA_DIR>/session_tokens.json (una escritura por turno
   cerrado) para que el total sobreviva reinicios de la app. El usuario puede
-  reiniciar la SESIÓN desde el Monitor; el total "lifetime" (desglose
-  chat-vs-externo del panel MON-5) nunca se borra con reset().
+  reiniciar la SESIÓN desde el Monitor; el total desde el primer uso (clave
+  "lifetime", desglose chat-vs-externo del panel MON-5) nunca se borra con
+  reset().
 """
 
 from __future__ import annotations
@@ -44,9 +45,9 @@ def _fresh_portion() -> dict[str, Any]:
 
 def _fresh_state() -> dict[str, Any]:
     state = _fresh_portion()
-    # Lifetime total (MON-5): reset() NUNCA lo toca. Es lo que permite
-    # separar chat de la app vs consumo externo en el total "todas las
-    # instancias"; la sesión reiniciable es la parte de arriba.
+    # Total desde el primer uso (MON-5): reset() NUNCA lo toca. Es lo que
+    # permite separar chat de la app vs consumo externo en el total "todas
+    # las instancias"; la sesión reiniciable es la parte de arriba.
     state["lifetime"] = _fresh_portion()
     return state
 
@@ -124,8 +125,9 @@ class SessionTokens:
     ) -> None:
         """Suma el uso de un turno cerrado (StreamMetrics ya sumó sus rondas).
 
-        Registra la sesión Y el lifetime: el reset borra la sesión pero el
-        lifetime es lo que mantiene trazable el chat de por vida (MON-5).
+        Registra la sesión Y el total desde el primer uso (clave "lifetime"):
+        el reset borra la sesión, pero ese total mantiene trazable todo el
+        chat de la instalación (MON-5).
         """
         now = _utcnow()
         self._apply_turn(self._state, prompt_tokens, completion_tokens, cached_tokens, now)

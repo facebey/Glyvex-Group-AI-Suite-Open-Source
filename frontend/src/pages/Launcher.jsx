@@ -73,6 +73,7 @@ import {
   visionIntentFromState,
 } from "../lib/visionRelink.js";
 import { fetchDetectedEngines, resolveDetectionCards } from "../lib/detectEngines.js";
+import { speedDisplay } from "../lib/speedVitals.js";
 
 // Espejo de SAMPLING_PRESETS de backend/launcher.py. Vive acá para poder
 // previsualizar los valores sin round-trip; si cambian en el backend, hay
@@ -1205,24 +1206,6 @@ function GroupCard({ group, onSelect, visionTemplate = null }) {
 const VITALS_POINTS = 60;
 const STRIP_KEYS = ["launcher.tg", "launcher.ctx", "launcher.queue", "launcher.cache", "launcher.mtp"];
 
-/**
- * Velocidad a mostrar: la actual si está generando; si no, la última que
- * midió el backend (tg_tps_last, sin importar cuánto hace). Devuelve también
- * el tooltip con la antigüedad.
- */
-function tgDisplay(snaps, t) {
-  const last = snaps[snaps.length - 1] || null;
-  if (last?.tg_tps != null) return { value: last.tg_tps, live: true, title: t("vitals.tgCurrent") };
-  const fromBackend = last?.tg_tps_last ?? null;
-  const fromBuffer = [...snaps].reverse().find((s) => s.tg_tps != null)?.tg_tps ?? null;
-  const value = fromBackend ?? fromBuffer;
-  if (value == null) return { value: null, live: false, title: t("vitals.tgNoneYet") };
-  const at = last?.tg_tps_last_at ? Date.parse(String(last.tg_tps_last_at).replace(/(\.\d{3})\d+/, "$1")) : NaN;
-  const seconds = Number.isNaN(at) ? null : Math.max(0, Math.round((Date.now() - at) / 1000));
-  const ago = seconds == null ? "" : seconds < 60 ? t("vitals.agoS", { n: seconds }) : seconds < 3600 ? t("vitals.agoMin", { n: Math.round(seconds / 60) }) : t("vitals.agoH", { n: Math.round(seconds / 3600) });
-  return { value, live: false, title: t("vitals.tgStale", { ago }) };
-}
-
 function contextTitle(snap, t) {
   if (!snap || snap.ctx_used == null) {
     return t("vitals.ctxNoExpose");
@@ -1303,7 +1286,7 @@ function ServerVitalsStrip({ processId, state }) {
 
   const last = snaps[snaps.length - 1] || null;
   const tgValues = snaps.map((s) => s.tg_tps ?? null);
-  const tg = tgDisplay(snaps, t);
+  const speed = speedDisplay(snaps, t);
 
   // Todo oculto en Config: ni tira ni WebSocket (ver active de useLlmStream).
   if (!stripVisible) return null;
@@ -1338,11 +1321,15 @@ function ServerVitalsStrip({ processId, state }) {
         {show("launcher.tg") && (
         <div
           className="flex items-center gap-2"
-          title={tg.title}
+          title={speed.title}
         >
           <span className="text-glyvex-muted">tg</span>
-          <span className={`font-medium tabular-nums ${tg.live ? "text-glyvex-text" : "text-glyvex-muted"}`}>
-            {tg.value != null ? `${tg.value.toFixed(1)} t/s` : "—"}
+          <span className={`font-medium tabular-nums ${speed.decode.live ? "text-glyvex-text" : "text-glyvex-muted"}`}>
+            {speed.decode.value != null ? `${speed.decode.value.toFixed(1)} t/s` : "—"}
+          </span>
+          <span className="text-glyvex-muted ml-1">{t("vitals.prefillLabel")}</span>
+          <span className="font-medium tabular-nums text-glyvex-muted">
+            {speed.prefill.value != null ? `${speed.prefill.value.toFixed(1)} t/s` : "—"}
           </span>
           <MiniSpark values={tgValues} />
         </div>

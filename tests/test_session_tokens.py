@@ -74,8 +74,9 @@ async def test_reset_zeros_and_persists(tmp_path):
 
 
 async def test_lifetime_survives_reset(tmp_path):
-    # MON-5: reset() zera la sesión pero el lifetime nunca se toca: es lo que
-    # permite desglosar chat-vs-externo en el "Total de por vida".
+    # MON-5: reset() zera la sesión pero el total desde el primer uso (clave
+    # "lifetime") nunca se toca: es lo que permite desglosar chat-vs-externo
+    # en el "Total desde el primer uso".
     st = session_tokens_module.SessionTokens(path=tmp_path / "session_tokens.json")
     await st.record_turn(prompt_tokens=100, completion_tokens=50, cached_tokens=40)
     snap = await st.reset()

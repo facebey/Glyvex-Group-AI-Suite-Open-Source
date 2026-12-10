@@ -344,8 +344,10 @@ export default function Config() {
     return <p className="text-glyvex-bg-muted text-sm">{t("config.loading")}</p>;
   }
 
+  // PUB-10: antes max-w-3xl sin centrar: dentro del main (1600px) quedaba una
+  // columna angosta a la izquierda y media pantalla vacía en monitores anchos.
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div className="space-y-6 max-w-5xl mx-auto">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">{t("config.title")}</h1>
         <div className="flex gap-2">

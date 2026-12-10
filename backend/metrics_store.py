@@ -181,7 +181,7 @@ class MetricsStore:
             for r in rows
         ]
 
-    # -- consumo total por instancia (MON-4) y total de por vida (MON-5) --------
+    # -- consumo total por instancia (MON-4) y total desde el primer uso (MON-5) --
 
     def _merge_consumption(self, conn: sqlite3.Connection, series_id: int) -> dict[str, Any] | None:
         """
