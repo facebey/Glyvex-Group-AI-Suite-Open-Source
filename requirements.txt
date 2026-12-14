@@ -22,7 +22,7 @@ httpx>=0.29.0
 sqlalchemy[asyncio]>=2.1.10
 aiosqlite>=0.22.1
 gguf>=0.19.0
-nvidia-ml-py>=13.615.71
+nvidia-ml-py>=13.620.70
 psutil>=7.2.2
 
 # AG-2: servidor MCP (Streamable HTTP stateless) montado en el propio backend
