@@ -70,7 +70,7 @@ jobs:
       # Fix post-tag v0.19.0: el commit pineado exige 'toolchain' explicito
       # (@stable lo inferia por tag). Sin este with:, el action falla con
       # "'toolchain' is a required input".
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: stable
 
