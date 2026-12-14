@@ -1196,9 +1196,9 @@ numpy==2.5.5 ; python_full_version >= '3.12' \
     #   gguf
     #   kokoro-onnx
     #   onnxruntime
-nvidia-ml-py==13.615.71 \
-    --hash=sha256:959bf4adf6fe1308e4bd739e722236b0d1ec8392e2cefad33ff70c311380b9b6 \
-    --hash=sha256:bebe4e48f51b1dc75028c0815cb7bfa14a31a5bb80be70c9d980c6036953fc3d
+nvidia-ml-py==13.620.70 \
+    --hash=sha256:47bec673ded939be02a019da44d0fbe241af2f257679e7dbe15b569fb1547ffb \
+    --hash=sha256:fc0f62c93a180e6b19ab3f95942aca08d6139ed4208968c95863af499605d201
     # via -r requirements.txt
 onnxruntime==1.32.0 \
     --hash=sha256:02ea12a28c069ea8510093d95a7f6ff8126bfd9fc5c0d3381c03b80fb2b424ba \
