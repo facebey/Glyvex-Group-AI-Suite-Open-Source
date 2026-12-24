@@ -48,7 +48,11 @@ commits caused the 0.6.0 vs 0.7.1-beta and 0.7.1 vs 0.7.4 drifts):
   .\build.ps1
   ```
 
-  It also trims `babel\locale-data` to en/es and links `src-tauri\resources\glyvex-backend`.
+  Builds both binaries — the sidecar (`glyvex.spec`) and the packaged headless
+  CLI (`glyvex-cli.spec`, the compiled `python -m backend.cli`) — trims
+  `babel\locale-data` to en/es, links `src-tauri\resources\glyvex-backend`
+  **and** `src-tauri\resources\glyvex-cli`, and the smoke test runs the built
+  `glyvex-cli doctor` against the freshly started sidecar.
 - [ ] NSIS installer — from the **repo root** (never `npm run tauri build` from
   `frontend/`; it panics because `tauri.conf.json` lives in `src-tauri/`):
 
@@ -89,13 +93,26 @@ commits caused the 0.6.0 vs 0.7.1-beta and 0.7.1 vs 0.7.4 drifts):
   cd <repo> && git pull && TAURI_SIGNING_PRIVATE_KEY="$(cat .tauri/glyvex.key)" ./build-linux-appimage.sh
   ```
 
-  Builds the sidecar, copies it into `src-tauri/resources/`, and runs
+  Builds the sidecar and the headless CLI, copies both into
+  `src-tauri/resources/`, and runs
   `tauri build --bundles appimage` signed (the env var lives only for that
   command; the plaintext key never lands in shell history).
+- [ ] Headless use travels inside the AppImage: after `--appimage-extract`,
+  `usr/lib/Glyvex AI Suite/resources/` must contain both
+  `glyvex-backend/glyvex-backend` and `glyvex-cli/glyvex-cli` (the build
+  verifies the copies, and the Linux smoke runs `glyvex-cli doctor` against
+  the freshly built sidecar). This is the documented recipe for GUI-less
+  servers (QUICKSTART §4).
 - [ ] End users need nothing extra to run the AppImage (the webview libs are
   bundled inside); the only OS requirement is `libfuse2` (present on most
   Ubuntu 22.04+; `sudo apt install libfuse2` otherwise, or run with
   `--appimage-extract-and-run`).
+- [ ] Minimal/headless systems (no native GL): WebKitGTK needs GL and the
+  AppImage does not carry `libGLESv2`. On such machines (e.g. WSL or a GUI-less
+  server) install `libgles2`, or verify the GUI with `xvfb-run` +
+  `GDK_BACKEND=x11` + `WEBKIT_DISABLE_COMPOSITING_MODE=1` (software GL renders
+  100%, verified 2026-12-11). Bare-metal Ubuntu desktops get GL natively; this
+  does not apply there.
 - [ ] Artifacts in `src-tauri/target/release/bundle/appimage/`:
   - `Glyvex AI Suite_X.Y.Z-beta_<arch>.AppImage`
   - `Glyvex AI Suite_X.Y.Z-beta_<arch>.AppImage.sig`

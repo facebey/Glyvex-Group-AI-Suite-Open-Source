@@ -1,5 +1,6 @@
 # build.ps1 — Sidecar backend para el empaquetado Tauri (T-1, Fase 1).
-# Pipeline: npm run build → PyInstaller (backend/glyvex.spec) → smoke test del exe.
+# Pipeline: npm run build → PyInstaller (backend/glyvex.spec sidecar +
+# backend/glyvex-cli.spec CLI headless) → smoke test del exe + glyvex-cli doctor.
 # El instalador se genera aparte con `tauri build` (NSIS).
 # Uso: .\build.ps1 [-SkipFrontend] [-SkipSmoke] [-SkipSidecar]
 # -SkipSidecar: no correr PyInstaller; usar el bundle ya existente en
@@ -29,31 +30,44 @@ if ($SkipFrontend) {
 if ($SkipSidecar) {
     Write-Host "==> [2/3] Sidecar: omitido (-SkipSidecar, usar bundle existente)" -ForegroundColor Cyan
 } else {
-    Write-Host "==> [2/3] PyInstaller (onedir)" -ForegroundColor Cyan
-    # Los paths relativos del spec se resuelven desde backend/: se corre ahí.
+    Write-Host "==> [2/3] PyInstaller (onedir: sidecar + glyvex-cli)" -ForegroundColor Cyan
+    # Los paths relativos de los specs se resuelven desde backend/: se corre ahí.
     Push-Location (Join-Path $repo "backend")
-    try { & $py -m PyInstaller glyvex.spec --noconfirm } finally { Pop-Location }
-    if ($LASTEXITCODE -ne 0) { throw "PyInstaller falló (exit $LASTEXITCODE)" }
+    try {
+        & $py -m PyInstaller glyvex.spec --noconfirm
+        if ($LASTEXITCODE -ne 0) { throw "PyInstaller (sidecar) falló (exit $LASTEXITCODE)" }
+        & $py -m PyInstaller glyvex-cli.spec --noconfirm
+        if ($LASTEXITCODE -ne 0) { throw "PyInstaller (glyvex-cli) falló (exit $LASTEXITCODE)" }
+    } finally { Pop-Location }
+}
+
+function Ensure-Junction([string]$Link, [string]$Target) {
+    if (Test-Path $Link) {
+        $j = Get-Item $Link
+        if ($j.LinkType -ne 'Junction' -or $j.Target -ne @($Target)) {
+            Remove-Item $Link -Force
+            New-Item -ItemType Junction -Path $Link -Target $Target | Out-Null
+        }
+    } else {
+        New-Item -ItemType Junction -Path $Link -Target $Target | Out-Null
+    }
 }
 
 $bundle = Join-Path $repo "backend\dist\glyvex-backend"
 $exe = Join-Path $bundle "glyvex-backend.exe"
 if (-not (Test-Path $exe)) { throw "exe no generado: $exe" }
-# Junction src-tauri\resources\glyvex-backend -> backend\dist\glyvex-backend:
-# tauri-bundler instala cada ".." fuera de src-tauri como "_up_", asi el
-# resource debe vivir DENTRO de src-tauri para que caiga aplanado en $INSTDIR
-# (resource_dir()/glyvex-backend/, que es lo que resuelve el shell Rust).
-$junction = Join-Path $repo "src-tauri\resources\glyvex-backend"
-if (Test-Path $junction) {
-    $j = Get-Item $junction
-    if ($j.LinkType -ne 'Junction' -or $j.Target -ne @($bundle)) {
-        Remove-Item $junction -Force
-        New-Item -ItemType Junction -Path $junction -Target $bundle | Out-Null
-    }
-} else {
-    New-Item -ItemType Directory -Force -Path (Join-Path $repo "src-tauri\resources") | Out-Null
-    New-Item -ItemType Junction -Path $junction -Target $bundle | Out-Null
-}
+$cliBundle = Join-Path $repo "backend\dist\glyvex-cli"
+$cliExe = Join-Path $cliBundle "glyvex-cli.exe"
+if (-not (Test-Path $cliExe)) { throw "exe no generado: $cliExe" }
+# Junction src-tauri\resources\... -> backend\dist\...:
+# tauri-bundler instala cada ".." fuera de src-tauri como "_up_", asi los
+# resources deben vivir DENTRO de src-tauri para que caigan aplanados en
+# $INSTDIR (resources/glyvex-backend/ y resources/glyvex-cli/, lo que
+# documenta QUICKSTART y resuelve el shell Rust para el sidecar).
+$resDir = Join-Path $repo "src-tauri\resources"
+New-Item -ItemType Directory -Force -Path $resDir | Out-Null
+Ensure-Junction (Join-Path $resDir "glyvex-backend") $bundle
+Ensure-Junction (Join-Path $resDir "glyvex-cli") $cliBundle
 # babel\locale-data (28 MB, 1000+ .dat por locale; entra via courlan/trafilatura
 # solo para formatear fechas): la app trabaja en en/es, el resto se recorta
 # post-build. babel sigue importable: Locale cae a fallback si falta un .dat.
@@ -67,6 +81,8 @@ if (Test-Path $ld) {
 }
 $mb = [math]::Round((Get-ChildItem $bundle -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
 Write-Host "    bundle: $mb MB ($exe)"
+$mbCli = [math]::Round((Get-ChildItem $cliBundle -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+Write-Host "    glyvex-cli: $mbCli MB ($cliExe)"
 
 if ($SkipSmoke) {
     Write-Host "==> [3/3] Smoke test: omitido (-SkipSmoke)" -ForegroundColor Cyan
@@ -98,6 +114,11 @@ try {
         $spa = (Invoke-WebRequest "http://127.0.0.1:7981/" -TimeoutSec 5 -UseBasicParsing).Content
         if ($spa.Length -lt 100) { throw "SPA no servida ($($spa.Length) bytes)" }
         Write-Host "    health OK en $([math]::Round(((Get-Date) - $t0).TotalSeconds, 1))s, SPA $($spa.Length) bytes"
+        # Smoke de la CLI empaquetada: el binario que va al instalador contra el
+        # sidecar recién levantado (doctor sale 0 solo si la API responde OK).
+        $cliOut = & $cliExe doctor --base-url "http://127.0.0.1:7981" 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "glyvex-cli doctor falló (exit $LASTEXITCODE): $cliOut" }
+        Write-Host "    glyvex-cli doctor OK"
     }
 }
 finally {

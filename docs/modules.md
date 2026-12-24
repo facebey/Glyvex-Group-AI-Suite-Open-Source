@@ -81,8 +81,11 @@ Suite of 58 prompts in 6 categories (programming, math, science,
 logic, Spanish, network infrastructure) — extensible with **custom sets**
 (CRUD) — run as a cancelable `asyncio.Task`, with progress over WebSocket,
 per-prompt scoring (automatic keywords, optional **LLM judge**, manual
-score), self-contained HTML report, run history in SQLite, run comparison
-and `/reports` view with Recharts graphs. The benchmarked endpoint (and the
+score), self-contained HTML report, run history in SQLite, **paired A/B mode** (a completed run A can
+spawn a run B with the same set and sampling parameters — deliberately
+sequential — and `/reports` shows a side-by-side PairView with per-prompt
+alignment and an independent judge panel per side), run comparison and
+`/reports` view with Recharts graphs. The benchmarked endpoint (and the
 optional LLM judge's) passes the network guard (see M2): an endpoint outside
 your network is honestly refused (422) instead of being benchmarked as if it
 measured your hardware.

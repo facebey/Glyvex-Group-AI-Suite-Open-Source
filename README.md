@@ -40,11 +40,13 @@ for image/video/audio generation tools (ComfyUI and the like):
 - It supports **multimodal input** — images in Chat (vision models via
   `mmproj`), documents (PDF/DOCX/PPTX/XLSX), `.pcap` captures, and
   microphone audio (speech-to-text) — but every loaded model **answers in
-  text**.
-- It does **not generate** images, video, or audio. Diffusion models (Flux,
-  Stable Diffusion, ...) don't run on `llama-server`: keep them in ComfyUI
-  or a dedicated tool, and outside the `model_dirs` folders so they don't
-  clutter the model inventory.
+  text** (code, documents, books, JSON, tool calls).
+- It does **not generate** media content (images, video, generated audio).
+  Diffusion models (Flux, Stable Diffusion, ...) don't run on `llama-server`:
+  keep them in ComfyUI or a dedicated tool, and outside the `model_dirs`
+  folders so they don't clutter the model inventory. The "listen" button
+  (text-to-speech via Kokoro / Piper / Windows SAPI) only **reads the
+  generated text aloud** — it is a reading aid, not audio generation.
 
 For local generation of images, video, or audio, ComfyUI is the natural
 companion. The Suite focuses on running, measuring, and chatting with LLMs.
@@ -231,13 +233,25 @@ With no `GLYVEX_*` variable defined, everything behaves as before:
 
 ### 6. Headless CLI (optional, no GUI)
 
-For SSH sessions or scripting, the repo includes a terminal client of the same
-local API: run `python -m backend.cli <command>` from the repo root with the
-same Python as the backend (`doctor`, `models list|scan`, `launch`, `status`,
-`stop`, `logs`, `endpoints list`, `bench run|history|show|report`). It adds
-no dependencies and no new binary — it talks HTTP to a running instance, and
-every command accepts `--json`. Full usage and exit codes:
-[docs/QUICKSTART.md](docs/QUICKSTART.md) → “Headless CLI”.
+A terminal client of the same local API (`doctor`, `models list|scan`,
+`launch`, `status`, `stop`, `logs`, `endpoints list`, `bench
+run|history|show|report`). Every command accepts `--json`. It talks HTTP to a
+running instance; it adds no new endpoints and no new security surface. Two
+ways to run it:
+
+- **From the installed app (no Python, no repo):** every installer ships a
+  `glyvex-cli` binary in `resources/glyvex-cli/` under the install folder
+  (default per-user install: `%LOCALAPPDATA%\Programs\Glyvex AI
+  Suite\resources\glyvex-cli\glyvex-cli.exe`). For a **headless Linux
+  server**, extract the AppImage once (`--appimage-extract`): the resources
+  folder carries both `glyvex-backend` (run it with `GLYVEX_DATA_DIR` set —
+  that is the whole server) and `glyvex-cli` (this client).
+- **From a repo checkout:** `python -m backend.cli <command>` from the repo
+  root, with the same Python as the backend.
+
+Full usage, base-url resolution, exit codes and a systemd example:
+[docs/QUICKSTART.md](docs/QUICKSTART.md) → “Headless CLI”. The live TUI
+remains an optional extra from a checkout (QUICKSTART section 5).
 
 ## Quick start (4 steps)
 

@@ -8,3 +8,7 @@
 # telemetria ni llamadas de red en el core (la web requiere el paquete aparte
 # textual-serve, que NO usamos); testeable sin terminal real (run_test/Pilot).
 textual>=8.2.8
+# httpx: backend/cli/client.py (SuiteClient) es compartido por la CLI y la TUI;
+# sin esto un venv headless que instale solo este lock no arranca el TUI
+# (hallazgo del ensayo LIN-1 WSL 2026-12-11). Mismo piso que requirements.txt.
+httpx>=0.29.0

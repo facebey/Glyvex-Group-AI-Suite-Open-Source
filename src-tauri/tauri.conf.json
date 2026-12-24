@@ -37,6 +37,7 @@
     ],
     "resources": [
       "resources/glyvex-backend",
+      "resources/glyvex-cli",
       "../THIRD-PARTY-NOTICES.txt"
     ],
     "windows": {

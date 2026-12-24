@@ -83,8 +83,12 @@ Suite de 58 prompts en 6 categorías (programación, matemática, ciencias,
 lógica, español, infraestructura de redes) — extensible con **sets propios**
 (CRUD) — corridos como `asyncio.Task` cancelable, con progreso por WebSocket,
 scoring por prompt (keywords automáticas, **judge LLM** opcional, score
-manual), reporte HTML autónomo, historial de runs en SQLite, comparación de
-runs y vista `/reports` con gráficos Recharts. El endpoint bencheado (y el del
+manual), reporte HTML autónomo, historial de runs en SQLite, **modo
+comparación A/B** (un run A terminado puede generar un run B con el mismo
+set y mismos parámetros de sampling — deliberadamente secuencial — y
+`/reports` muestra un PairView lado a lado con alineación por prompt y un
+panel de judge independiente por lado), comparación de runs y vista
+`/reports` con gráficos Recharts. El endpoint bencheado (y el del
 judge LLM opcional) pasa por el guard de red (ver M2): un endpoint fuera de tu
 red se rechaza honestamente (422) en vez de bencharlo como si midiera tu
 hardware.

@@ -152,6 +152,12 @@ class BenchmarkConfig(BaseModel):
     min_p: float | None = None
     repeat_penalty: float | None = None
     seed: int | None = None
+    # G5 v1: corrida "B" de un par de comparación — run_id de un run "A"
+    # completed, para la vista por-prompt en Reports (PairView). Viaja en el
+    # espejo JSON y la columna config como el resto de los parámetros (cero
+    # migraciones); se valida antes de lanzar en _validate_pair. Si el run
+    # referenciado se borra después, queda huérfano sin romper nada.
+    compares_with: str | None = None
 
 
 class BenchmarkMetrics(BaseModel):
@@ -263,6 +269,23 @@ def _loads_config_prompts(raw: str | None) -> list[str] | None:
         return None
     value = data.get("prompts") if isinstance(data, dict) else None
     return value if isinstance(value, list) else None
+
+
+def _loads_config_compares_with(raw: str | None) -> str | None:
+    """G5 v1: compares_with desde la columna config (JSON de BenchmarkConfig).
+
+    None = run suelto (config vieja sin el campo). Se lee desde la columna y no
+    desde una columna propia a propósito: el par es un atributo del config, no
+    una relación de esquema (append-only, sin ALTER TABLE).
+    """
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    value = data.get("compares_with") if isinstance(data, dict) else None
+    return value if isinstance(value, str) and value else None
 
 
 def _config_for_disk(cfg: BenchmarkConfig) -> dict:
@@ -1260,6 +1283,7 @@ class BenchmarkManager:
                 "sets": _loads_list(run_row.sets),
                 "categories": _loads_config_categories(run_row.config),
                 "prompts": _loads_config_prompts(run_row.config),
+                "compares_with": _loads_config_compares_with(run_row.config),
                 "summary": _summary_row_to_dict(summary_row) if summary_row else None,
             })
         return entries
@@ -1284,6 +1308,7 @@ class BenchmarkManager:
                     "sets": data.get("config", {}).get("sets", []),
                     "categories": data.get("config", {}).get("categories"),
                     "prompts": data.get("config", {}).get("prompts"),
+                    "compares_with": data.get("config", {}).get("compares_with"),
                     "summary": data.get("summary"),
                 })
             except Exception:
@@ -1321,12 +1346,69 @@ async def create_set(prompt_set: PromptSet) -> PromptSet:
     return await prompt_sets.create(prompt_set)
 
 
+async def _validate_pair(cfg: BenchmarkConfig) -> None:
+    """G5 v1: valida un par B→A ANTES de lanzar la corrida B.
+
+    Un par solo tiene sentido si A existe, terminó completed, usa exactamente
+    los mismos sets, y no es el mismo (endpoint, modelo) que B. La identidad de
+    sampling NO se valida acá: es responsabilidad de la UI al armar el par
+    (copiar los parámetros de A); emparejar dos runs guardados a mano con
+    sampling distinto queda a criterio del usuario. Ver
+    Files\\Docs\\design\\g5-comparativa-benchmark.md.
+    """
+    ref_id = cfg.compares_with
+    if ref_id is None:
+        return
+    if not _SAFE_COMPONENT_RE.fullmatch(ref_id):
+        raise HTTPException(
+            status_code=422, detail="compares_with: run_id de referencia inválido"
+        )
+
+    reference = manager.get_run(ref_id) or await BenchmarkManager.load_from_disk(ref_id)
+    if reference is not None:
+        status = reference.status
+        ref_sets = reference.config.sets
+        ref_endpoint = reference.config.endpoint
+        ref_model = reference.config.model_name
+    else:
+        # El run existió pero su JSON ya no está (borrado parcial) o nunca se
+        # persistió: la fila de la DB es la fuente de verdad del estado.
+        async with get_session() as session:
+            row = await session.get(BenchmarkRunRow, ref_id)
+        if row is None:
+            raise HTTPException(
+                status_code=422, detail="Run de comparación no encontrado"
+            )
+        status = row.status
+        ref_sets = _loads_list(row.sets)
+        ref_endpoint = row.endpoint
+        ref_model = row.model_name
+
+    if status != "completed":
+        raise HTTPException(
+            status_code=422,
+            detail="El run de comparación no terminó correctamente (status: %s)" % status,
+        )
+    if cfg.sets != ref_sets:
+        raise HTTPException(
+            status_code=422,
+            detail="El par exige los mismos prompt sets que el run de comparación",
+        )
+    if cfg.endpoint == ref_endpoint and cfg.model_name == ref_model:
+        raise HTTPException(
+            status_code=422,
+            detail="El par requiere un endpoint o modelo distinto al del run de comparación",
+        )
+
+
 @router.post("/run", response_model=BenchmarkRun)
 async def start_run(cfg: BenchmarkConfig) -> BenchmarkRun:
     # G3 guard de red local: un endpoint fuera de la red no se benchmea (sería
     # un medidor de latencia de internet, no del hardware; ver netguard.py).
     if not netguard.url_allowed(cfg.endpoint, "benchmark"):
         raise HTTPException(status_code=422, detail=netguard.rejection_text(cfg.endpoint, "benchmark"))
+    # G5 v1: un par inválido no corre (validar antes de crear el run).
+    await _validate_pair(cfg)
     return await manager.start(cfg)
 
 

@@ -951,7 +951,16 @@ def _extract_targz(archive: Path, target: Path) -> None:
                 ln = m.linkname
                 if ln.startswith("/") or ".." in ln.split("/"):
                     raise RuntimeError(f"Symlink de tarball fuera del destino: {m.name}")
-                os.symlink(ln, dest)
+                # El nombre puede existir ya si dos tars se fusionan en el mismo
+                # target (base ubuntu-x64 + aceleración, Linux): os.symlink puro
+                # lanza FileExistsError (Errno 17) y toda la etapa de aceleración
+                # se degrada a CPU aunque el resultado en disco sea válido
+                # (hallazgo LIN-1 WSL 2026-12-11). Semántica de reemplazo, la
+                # misma que tar/GNU tar: la entrada posterior gana.
+                link = target / rel
+                if link.is_symlink() or link.exists():
+                    link.unlink()
+                os.symlink(ln, link)
                 continue
             src = tf.extractfile(m)
             if src is None:

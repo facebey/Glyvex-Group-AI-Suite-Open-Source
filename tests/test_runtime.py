@@ -311,6 +311,55 @@ def test_extract_targz_preserves_symlinks(tmp_path):
     assert (target / "libllama-common.so").read_bytes() == b"REAL"
 
 
+def test_extract_targz_replaces_existing_entry_on_symlink_collision(tmp_path):
+    # LIN-1 WSL 2026-12-11: la descarga de runtime fusiona el tar base con el de
+    # aceleración en el mismo target. Si el segundo trae como symlink un nombre que
+    # el primero extrajo como archivo real (libggml.so.1.2.0), os.symlink puro
+    # lanzaba FileExistsError (Errno 17) y la etapa de aceleración se degradaba a
+    # CPU con la meta mintiendo. Con semántica de reemplazo (la de tar), la
+    # colisión se resuelve y el symlink final apunta al archivo del segundo tar.
+    base = _make_targz(
+        tmp_path,
+        {
+            "llama.cpp/libggml.so.1.2.0": (b"CPU-BASE", 0o755),
+            "llama.cpp/libggml-cpu.so": (b"CPU-PLUGIN", 0o755),
+        },
+    ).rename(tmp_path / "base.tar.gz")
+    accel = _make_targz(
+        tmp_path,
+        {"llama.cpp/libggml-cuda-full.so": (b"CUDA-REAL", 0o755)},
+        symlinks={"llama.cpp/libggml.so.1.2.0": "libggml-cuda-full.so"},
+    ).rename(tmp_path / "accel.tar.gz")
+
+    target = tmp_path / "out"
+    target.mkdir()
+    runtime_module._extract_targz(base, target)
+    runtime_module._extract_targz(accel, target)  # antes: FileExistsError
+
+    link = target / "libggml.so.1.2.0"
+    assert link.is_symlink()
+    assert link.read_bytes() == b"CUDA-REAL"
+    assert (target / "libggml-cuda-full.so").read_bytes() == b"CUDA-REAL"
+    assert (target / "libggml-cpu.so").read_bytes() == b"CPU-PLUGIN"
+
+
+def test_extract_targz_same_tar_twice_is_idempotent(tmp_path):
+    # Re-preparation del mismo tar (retry tras un fallo a mitad): los symlinks ya
+    # creados no deben hacer fallar la segunda pasada.
+    a = _make_targz(
+        tmp_path,
+        {"lib.so.1.0.0": (b"REAL", 0o755)},
+        symlinks={"lib.so": "lib.so.1.0.0"},
+    )
+    target = tmp_path / "out"
+    target.mkdir()
+    runtime_module._extract_targz(a, target)
+    runtime_module._extract_targz(a, target)  # antes: FileExistsError en lib.so
+
+    assert (target / "lib.so").is_symlink()
+    assert (target / "lib.so").read_bytes() == b"REAL"
+
+
 def test_extract_targz_rejects_symlink_escaping_target(tmp_path):
     # El linkname (no el nombre del entry) escaparía del destino: guard
     # específico además del tar-slip sobre el nombre.

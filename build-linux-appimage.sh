@@ -4,7 +4,7 @@
 #
 # Pipeline:
 #   [1/4] build-linux.sh        (frontend dist + sidecar PyInstaller + smoke)
-#   [2/4] bundle sidecar -> src-tauri/resources/glyvex-backend/ (copia real)
+#   [2/4] bundle sidecar + glyvex-cli -> src-tauri/resources/... (copias reales)
 #   [3/4] tauri build --ci --bundles appimage (firmado para el updater)
 #   [4/4] verificar .AppImage + .AppImage.sig (opcion: liveness con xvfb)
 #
@@ -50,15 +50,19 @@ else
   ./build-linux.sh
 fi
 
-# --- [2/4] copiar bundle del sidecar a resources -----------------------------
-# En Windows el build.ps1 deja un junction; en Linux tauri necesita una copia
-# real (src-tauri/resources/glyvex-backend/ esta en .gitignore).
-info "[2/4] copiar sidecar a src-tauri/resources/glyvex-backend/"
-rm -rf src-tauri/resources/glyvex-backend
+# --- [2/4] copiar bundles del sidecar y de la CLI a resources ----------------
+# En Windows el build.ps1 deja junctions; en Linux tauri necesita copias
+# reales (src-tauri/resources/glyvex-backend/ y .../glyvex-cli/ estan en
+# .gitignore).
+info "[2/4] copiar sidecar + glyvex-cli a src-tauri/resources/"
+rm -rf src-tauri/resources/glyvex-backend src-tauri/resources/glyvex-cli
 mkdir -p src-tauri/resources
 cp -a backend/dist/glyvex-backend src-tauri/resources/
 test -f src-tauri/resources/glyvex-backend/glyvex-backend \
   || die "binario del sidecar no encontrado en src-tauri/resources/glyvex-backend/"
+cp -a backend/dist/glyvex-cli src-tauri/resources/
+test -f src-tauri/resources/glyvex-cli/glyvex-cli \
+  || die "binario de glyvex-cli no encontrado en src-tauri/resources/glyvex-cli/"
 
 # --- [3/4] tauri build firmado ------------------------------------------------
 info "[3/4] tauri build --bundles appimage"

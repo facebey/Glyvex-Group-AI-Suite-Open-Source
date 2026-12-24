@@ -8,6 +8,20 @@ Versionado: semántico `X.Y.Z` (ver README, sección "Versionado").
 ## [Unreleased]
 
 ### Agregado
+- **CLI headless empaquetada (`glyvex-cli`, G8)**: todos los instaladores
+  incluyen ahora el cliente de terminal como binario en `resources/glyvex-cli/`,
+  junto al sidecar, para que una máquina sin GUI o una sesión SSH pueda usar la
+  Suite sin instalar Python ni un checkout del repo. Nuevos entry
+  `backend/glyvex_cli.py` + `backend/glyvex-cli.spec` (PyInstaller onedir,
+  `console=True`; excluye la cadena backend/TTS — un binario chico
+  independiente). Ambos pipelines de build lo compilan, lo envían por los
+  resources de Tauri y lo smokean corriendo `glyvex-cli doctor` contra el
+  sidecar recién construido; el probe del ZIP green exige el resource. Mismos
+  comandos y mismos códigos de salida que `python -m backend.cli`. Docs:
+  README §6 y QUICKSTART §4 (ruta instalada + receta headless para Linux:
+  AppImage extraído, `glyvex-backend` como servicio systemd, `glyvex-cli` como
+  cliente). Diseño en `Files/Docs/design/g8-cli-headless.md` §6. La TUI en
+  vivo sigue siendo un extra opcional desde checkout.
 - **Branding white-label (BR-1 Etapa 2) — sección Marca en Config**: la marca
   se gestiona desde la app sin tocar archivos. Nuevos `POST /api/brand` /
   `DELETE /api/brand`: body JSON `{name, theme, tagline?, logo?:
@@ -124,6 +138,74 @@ Versionado: semántico `X.Y.Z` (ver README, sección "Versionado").
   tabla de módulos en ambos README, sección técnica M9 en `docs/modules.md` /
   `docs/modules.es.md` y roadmap. La funcionalidad no cambia: la promoción es
   nav + docs.
+
+- **Benchmark emparejado A/B (G5 v1)**: un benchmark terminado se vuelve
+  base de comparación: su tarjeta ofrece **«Comparar contra esta corrida
+  (A/B)»** y lanza una corrida B ligada a ella mediante
+  `BenchmarkConfig.compares_with` (validado en la puerta: el run A debe
+  existir, estar completado, compartir el set de prompts y ser un
+  endpoint+modelo distinto — si no, 422). B corre siempre con el set y los
+  parámetros de sampling exactos de A (copiados del config con el que A
+  terminó, no del formulario) y el par es **deliberadamente secuencial** —
+  dos modelos compartiendo la GPU contaminarían las métricas. `/reports`
+  gana un badge A/B y una **PairView**: métricas agregadas lado a lado (la
+  misma tabla de CompareView), alineación por prompt honesta en el cliente
+  (contadores alineados / solo-A / solo-B), resumen t/s·TTFT·judge por lado
+  con detalle desplegable, y un **panel de judge LLM independiente por
+  lado** — cada run conserva su run_id. El historial expone el par
+  (`compares_with`/`compared_runs`); borrar A deja un aviso honesto, no una
+  vista rota. Cero endpoints nuevos (el par se compone desde el existente
+  `GET /api/benchmark/history/{runId}`) y la `api_key` nunca se persiste.
+  Diseño en `Files/Docs/design/g5-comparativa-benchmark.md`.
+- **Prefill junto al decode en el chip de vitales (LM-1)**: el chip de
+  velocidad del monitor en vivo lleva ahora la **tasa de prefill** como
+  segundo valor del mismo chip con prefijos explícitos (`decode:` /
+  `prefill:`); el decode sigue siendo el número visible. Los estadísticos
+  min/promedio/máximo del run viajan solo en el tooltip. Nuevos campos
+  volátiles del snapshot del launcher (`pp_tps_last`, agregados
+  `tg_tps_run_*`/`pp_tps_run_*` con reset ante reinicio de proceso) bajo la
+  puerta `launcher.tg` que ya existía; los stats de run no se persisten.
+  Cero endpoints nuevos, cero dependencias nuevas. Diseño en
+  `Files/Docs/design/lm1-prefill-vitals.md`.
+
+### Cambiado
+- **Default de `n_draft` en `draft-mtp` por modo (MTP-DN)**: sin valor
+  explícito, `--spec-draft-n-max` resuelve **2** en sampling y **3** con el
+  razonamiento encendido — los óptimos medidos con el drafter MTP
+  actualizado (el selector de razonamiento sumó además una opción `off`
+  explícita). Los demás tipos de draft mantienen 5. Un `n_draft` explícito
+  siempre gana, y las plantillas de hardware built-in ahora heredan el
+  default condicional en vez de un valor fijo vencido. Esta entrada deja
+  sin efecto la de 0.19.0 «draft-mtp ahora defaults a 1»;
+  `docs/launcher-params.md` / `.es.md` se actualizaron para coincidir con
+  el código.
+- **Layout de Config (PUB-10)**: en pantallas anchas la columna de
+  Ajustes se ensancha y centra, igual que las demás páginas completas.
+- **Totales de vida renombrados a «total desde el primer uso»**: las
+  etiquetas de agregados de vida del Monitor ahora dicen lo que realmente
+  miden — totales desde que la Suite usó esa máquina por primera vez — en
+  UI, docs y textos de ayuda en ambos idiomas.
+- **Política de Dependabot**: los pisos de versión en `requirements*.txt` /
+  `package.json` quedan alineados con los locks pineados; los PR de
+  Dependabot en el repo espejo OSS se cierran sin mergear — los bumps
+  llegan por la sync de publicación.
+
+### Corregido
+- **Sidebar del instalador NSIS**: el bitmap promocional desactualizado se
+  reemplaza por branding neutro «100% local» (makensis 3.13 verado).
+- **Presets de texturas del Estudio de temas**: las etiquetas de los
+  presets built-in ahora se traducen con claves i18n propias.
+
+### Seguridad
+- **Muerte del sidecar al cerrar la app (SEC2-22)**: los procesos
+  llama-server lanzados en Windows pertenecen a un Job Object con
+  `KILL_ON_JOB_CLOSE` — cerrar la Suite garantiza que los servidores
+  lanzados mueren con ella (test unitario + E2E en vivo verados).
+- **Locks de dependencias pineados (SEC2-25)**: CI y los builds de bundle
+  instalan desde `requirements.lock.txt` / `requirements-dev.lock.txt` con
+  hashes sha256 (resolución universal con uv, piso Python 3.11);
+  `requirements*.txt` sigue siendo la fuente de intención y los locks nunca
+  se editan a mano.
 
 ## [0.19.0] - 2026-12-06
 

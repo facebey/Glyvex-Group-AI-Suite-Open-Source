@@ -1,6 +1,7 @@
 // frontend/src/pages/Benchmark.jsx
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, Play, Square, Download, Check, X, Info } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { AlertTriangle, ChevronDown, ChevronRight, Play, Square, Download, Check, X, Info, GitCompare } from "lucide-react";
 import { useLocalStorage } from "../hooks/useLocalStorage.js";
 import { useTranslation } from "react-i18next";
 import { groupAllOn, toggleGroup, turnGroupOn, turnGroupOff } from "../lib/benchmarkSelection.js";
@@ -270,6 +271,17 @@ export default function Benchmark() {
   const [liveResults, setLiveResults] = useState([]);
   const [finishedRun, setFinishedRun] = useState(null);
   const [runError, setRunError] = useState(null);
+  // G5 v1: flujo del par (A/B). B reusa la config de A y se liga vía
+  // compares_with; solo cambian endpoint/modelo/api_key. Secuencial por diseño:
+  // la card aparece solo con A completed (dos modelos en la misma GPU a la vez
+  // contaminan las métricas).
+  const [pairTarget, setPairTarget] = useState("");
+  const [pairCustom, setPairCustom] = useState(false);
+  const [pairApiKey, setPairApiKey] = useState("");
+  const [pairModel, setPairModel] = useState("");
+  const [pairModels, setPairModels] = useState([]);
+  const [pairError, setPairError] = useState(null);
+  const navigate = useNavigate();
   const [expandedRowId, setExpandedRowId] = useState(null);
   const wsRef = useRef(null);
   // Reconexión del WS de progreso (D4): mismo backoff que useLlmStream
@@ -307,6 +319,40 @@ export default function Benchmark() {
     const key = knownEndpointApiKey(endpoints, endpointUrl);
     if (key) setApiKey(key);
   }, [endpoints, endpointUrl, apiKey]);
+
+  // G5: la key del endpoint B se prellena con el mismo criterio que la de A (G3).
+  useEffect(() => {
+    if (pairApiKey) return;
+    const key = knownEndpointApiKey(endpoints, pairTarget);
+    if (key) setPairApiKey(key);
+  }, [endpoints, pairTarget, pairApiKey]);
+
+  // G5: picker de modelos del endpoint B, mismo patrón K2.a (proxy del backend
+  // con debounce; si el endpoint no expone modelos queda texto libre).
+  useEffect(() => {
+    if (!pairTarget) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      const qs = new URLSearchParams({ url: pairTarget });
+      if (pairApiKey) qs.set("api_key", pairApiKey);
+      fetch(`/api/chat/endpoint-models?${qs.toString()}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (cancelled) return;
+          const list = data?.models || [];
+          setPairModels(list);
+          if (list.length > 0 && !list.includes(pairModel)) setPairModel(list[0]);
+        })
+        .catch(() => {
+          if (!cancelled) setPairModels([]);
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pairTarget, pairApiKey]);
 
   // K2.a: picker de modelos del endpoint elegido, mismo patrón que Chat (E4):
   // el navegador no puede llamar /v1/models a un endpoint ajeno (CORS), así que
@@ -490,6 +536,50 @@ export default function Benchmark() {
       setRunning(true);
       connectProgress(run.run_id);
     } catch (err) { setRunError(err.message || t("benchmark.errors.startCatch")); }
+  }
+
+  // G5 v1: lanzar la corrida B ligada a A. Los sets/prompts/sampling se copian
+  // del config del run A terminado (fuente única de verdad), NO del estado actual
+  // del formulario: la comparación solo es válida si B corre con las mismas
+  // condiciones exactas con las que A terminó.
+  async function handleStartPair() {
+    if (!finishedRun || !pairTarget || !pairModel.trim()) return;
+    setPairError(null);
+    const cfg = finishedRun.config || {};
+    if (pairTarget === cfg.endpoint && pairModel.trim() === cfg.model_name) {
+      setPairError(t("benchmark.pair.sameTarget"));
+      return;
+    }
+    try {
+      const body = {
+        endpoint: pairTarget,
+        api_key: pairApiKey,
+        model_name: pairModel.trim(),
+        sets: cfg.sets || [...selectedSets],
+        categories: cfg.categories ?? null,
+        prompts: cfg.prompts ?? null,
+        thinking_enabled: cfg.thinking_enabled ?? false,
+        temperature: cfg.temperature ?? 0,
+        max_tokens: cfg.max_tokens ?? 2048,
+        repetitions: cfg.repetitions ?? 1,
+        timeout_s: cfg.timeout_s ?? 120,
+        compares_with: finishedRun.run_id,
+      };
+      for (const k of SAMPLING_KEYS) if (cfg[k] != null) body[k] = cfg[k];
+      const res = await fetch("/api/benchmark/run", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const run = await res.json();
+      if (!res.ok) throw new Error(run.detail || t("benchmark.errors.startFailed"));
+      localStorage.setItem(ACTIVE_RUN_KEY, run.run_id);
+      setRunId(run.run_id);
+      setRunning(true);
+      setRunError(null);
+      setLiveResults([]);
+      setProgress({ completed: 0, total: 0 });
+      connectProgress(run.run_id);
+    } catch (err) { setPairError(err.message || t("benchmark.errors.startCatch")); }
   }
 
   async function handleCancel() {
@@ -699,7 +789,13 @@ export default function Benchmark() {
       ) : (
         <div className="bg-glyvex-card rounded-lg border border-glyvex-border-soft p-5 space-y-3">
           <div className="flex items-center justify-between">
-            <p className="text-sm text-glyvex-muted">{t("benchmark.progress", { done: progress.completed, total: progress.total })}</p>
+            <p className="text-sm text-glyvex-muted">
+              {/* G5: si el run en curso NO es el que terminó visible (finishedRun),
+                  es la corrida B del par — la card lo dice explícitamente. */}
+              {finishedRun && runId && runId !== finishedRun.run_id
+                ? t("benchmark.pair.progressLabel")
+                : t("benchmark.progress", { done: progress.completed, total: progress.total })}
+            </p>
             <button type="button" onClick={handleCancel} className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs bg-red-600 text-white hover:bg-red-500"><Square size={14} />{t("benchmark.cancel")}</button>
           </div>
           <div className="gx-bar w-full bg-glyvex-veil-disabled rounded-full h-2 overflow-hidden">
@@ -737,6 +833,83 @@ export default function Benchmark() {
               {finishedRun.summary.avg_judge_score != null && (
                 <span className="bg-glyvex-card border border-glyvex-border-soft rounded-md px-3 py-1.5">{t("benchmark.summary.avgJudge")}: <b>{Number(finishedRun.summary.avg_judge_score).toFixed(1)}/10</b></span>
               )}
+            </div>
+          )}
+
+          {/* G5 v1: B terminó → la comparación por prompt vive en Reports
+              (PairView); acá solo queda el acceso. */}
+          {finishedRun.config?.compares_with && (
+            <div className="bg-glyvex-card rounded-lg border border-sky-500/30 p-5 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium">{t("benchmark.pair.doneTitle")}</p>
+                <p className="text-xs text-glyvex-muted mt-1">{t("benchmark.pair.doneNote")}</p>
+              </div>
+              <button type="button" onClick={() => navigate(`/reports?pair=${finishedRun.run_id}`)}
+                className="flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium bg-glyvex-accent text-white hover:bg-glyvex-accent/85 shrink-0">
+                <GitCompare size={14} />{t("benchmark.pair.openComparison")}
+              </button>
+            </div>
+          )}
+
+          {/* G5 v1: A terminó → ofrecer la corrida B ligada (par secuencial). */}
+          {!finishedRun.config?.compares_with && !running && (
+            <div className="bg-glyvex-card rounded-lg border border-glyvex-border-soft p-5 space-y-3">
+              <h3 className="text-sm font-medium">{t("benchmark.pair.title")}</h3>
+              <p className="text-xs text-glyvex-muted">{t("benchmark.pair.seqNote")}</p>
+              <p className="text-xs text-glyvex-muted">{t("benchmark.pair.paramsNote")}</p>
+              {pairError && <p className="text-sm text-red-400">{pairError}</p>}
+              <div className="grid grid-cols-2 gap-4">
+                <label className="block">
+                  <span className="block text-xs text-glyvex-muted mb-1">{t("benchmark.pair.endpointLabel")}</span>
+                  <select
+                    className={inputClasses}
+                    value={pairCustom ? CUSTOM_ENDPOINT : pairTarget}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v === CUSTOM_ENDPOINT) { setPairCustom(true); return; }
+                      setPairCustom(false);
+                      setPairApiKey("");
+                      setPairTarget(v);
+                    }}
+                  >
+                    <option value="">—</option>
+                    {listedEndpoints.map((e) => <option key={e.url} value={e.url}>{e.name}{e.public ? ` · ${t("benchmark.endpointPublicTag")}` : ""}</option>)}
+                    {pairTarget && !pairCustom && !listedEndpoints.some((e) => e.url === pairTarget) && <option value={pairTarget}>{pairTarget}</option>}
+                    <option value={CUSTOM_ENDPOINT}>{t("benchmark.customEndpointOption")}</option>
+                  </select>
+                  {(() => {
+                    const sel = endpoints.find((e) => e.url === pairTarget);
+                    return sel && sel.backend && sel.backend !== "llama_server" ? (
+                      <p className="mt-1 text-xs text-amber-400">{t("benchmark.engineBaselineNote")}</p>
+                    ) : null;
+                  })()}
+                  {pairCustom && (
+                    <input className={inputClasses + " mt-2"} value={pairTarget}
+                      onChange={(e) => { setPairApiKey(""); setPairTarget(e.target.value); }}
+                      placeholder="http://127.0.0.1:8080" spellCheck={false} />
+                  )}
+                  {(pairCustom || knownEndpointApiKey(endpoints, pairTarget)) && (
+                    <input className={inputClasses + " mt-2"} type="password" value={pairApiKey}
+                      onChange={(e) => setPairApiKey(e.target.value)}
+                      placeholder={t("benchmark.apiKeyPh")} spellCheck={false} />
+                  )}
+                </label>
+                <label className="block">
+                  <span className="block text-xs text-glyvex-muted mb-1">{t("benchmark.pair.modelLabel")}</span>
+                  {pairModels.length > 0 ? (
+                    <select className={inputClasses} value={pairModel} onChange={(e) => setPairModel(e.target.value)}>
+                      {pairModels.map((m) => <option key={m} value={m}>{m}</option>)}
+                      {!pairModels.includes(pairModel) && <option value={pairModel}>{pairModel}</option>}
+                    </select>
+                  ) : (
+                    <input className={inputClasses} value={pairModel} onChange={(e) => setPairModel(e.target.value)} placeholder={t("benchmark.modelNamePh")} />
+                  )}
+                </label>
+              </div>
+              <button type="button" onClick={handleStartPair} disabled={!pairTarget || !pairModel.trim()}
+                className="flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-50">
+                <GitCompare size={14} />{t("benchmark.pair.start")}
+              </button>
             </div>
           )}
 

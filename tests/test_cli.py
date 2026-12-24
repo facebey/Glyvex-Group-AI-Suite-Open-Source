@@ -8,8 +8,9 @@ verifica contra el diseño (Files/Docs/design/g8-cli-headless.md):
 - §3 exit codes: 0 OK / 2 petición fallida (API 4xx o argumento faltante) / 3 backend inaccesible
 - --json parseable en stdout y sin llamadas de red cuando no hacen falta
 - set efímero `cli-*` para bench run --prompt
-- empaquetado: `python -m backend.cli` arranca desde la raíz del repo (sin
-  binario nuevo en build.ps1 — ver §3 del diseño)
+- empaquetado: `python -m backend.cli` arranca desde la raíz del repo, y el
+  entry del binario empaquetado (`backend/glyvex_cli.py` + glyvex-cli.spec)
+  arranca desde backend/ — ambos sin tocar la lógica de los comandos
 """
 
 from __future__ import annotations
@@ -74,6 +75,34 @@ def test_cli_runs_as_module_from_repo_root():
     assert res.returncode == 0
     for cmd in ("doctor", "models", "launch", "status", "stop", "logs", "endpoints", "bench"):
         assert cmd in res.stdout
+
+
+def test_cli_binary_entry_runs_from_backend_dir():
+    """Entry del binario empaquetado (glyvex-cli.spec compila este wrapper):
+    funciona con backend/ como raíz, donde el paquete `cli` es top-level y sus
+    imports relativos resuelven — exactamente lo que hace PyInstaller. Verifica
+    la misma superficie de comandos que la entrada de módulo."""
+    res = subprocess.run(
+        [sys.executable, "glyvex_cli.py", "--help"],
+        cwd=str(PROJECT_ROOT / "backend"), capture_output=True, text=True, timeout=120,
+    )
+    assert res.returncode == 0
+    for cmd in ("doctor", "models", "launch", "status", "stop", "logs", "endpoints", "bench"):
+        assert cmd in res.stdout
+
+
+def test_cli_binary_declared_in_spec_and_tauri_resources():
+    """El binario solo viaja al instalador si el spec y los resources de Tauri
+    lo declaran: asserts tripwire contra renames de ruta o de resource."""
+    spec = (PROJECT_ROOT / "backend" / "glyvex-cli.spec").read_text(encoding="utf-8")
+    assert 'name="glyvex-cli"' in spec
+    assert "console=True" in spec  # CLI de terminal: NO console=False como el sidecar
+    for conf in ("tauri.conf.json", "tauri.update-local-full.conf.json"):
+        path = PROJECT_ROOT / "src-tauri" / conf
+        if not path.exists():
+            continue  # el conf -full es gitignored (se genera en machines de build)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert "resources/glyvex-cli" in data["bundle"]["resources"], conf
 
 
 def test_resolve_base_url_priority(monkeypatch):

@@ -88,7 +88,8 @@ try {
     }
 
     # 2) Silent-install al TEMP. /D va ULTIMO (regla NSIS). Layout validado por
-    #    probe: <app>.exe + resources/glyvex-backend + _up_/ + uninstall.exe.
+    #    probe: <app>.exe + resources/glyvex-backend + resources/glyvex-cli +
+    #    _up_/ + uninstall.exe.
     $p = Start-Process -FilePath $installerPath -ArgumentList '/S', "/D=$tmpInstall" -Wait -PassThru
     if ($p.ExitCode -ne 0) { throw "silent-install fallo (exit $($p.ExitCode))" }
 
@@ -98,6 +99,9 @@ try {
     if (-not $mainExe) { throw "no hay exe principal en $tmpInstall" }
     if (-not (Test-Path (Join-Path $tmpInstall "resources\glyvex-backend\glyvex-backend.exe"))) {
         throw "falta resources/glyvex-backend en la instalacion temporal"
+    }
+    if (-not (Test-Path (Join-Path $tmpInstall "resources\glyvex-cli\glyvex-cli.exe"))) {
+        throw "falta resources/glyvex-cli en la instalacion temporal"
     }
 
     # 4) Staging: copia de lo instalado + README-PORTABLE. El uninstall.exe SE

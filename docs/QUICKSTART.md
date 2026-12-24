@@ -99,9 +99,35 @@ steps and live checkmarks:
 ## 4. Headless CLI (optional)
 
 A terminal client of the same local API — useful over SSH to a machine running
-the Suite and for scripting. It requires the Suite already running and adds
-nothing to install: run it from the repo root with the same Python used for
-the backend.
+the Suite and for scripting. It requires the Suite already running.
+
+**From an installed app there is a ready binary; no Python or repo needed:**
+
+- Windows: `resources\glyvex-cli\glyvex-cli.exe` inside the install folder
+  (default per-user install: `%LOCALAPPDATA%\Programs\Glyvex AI Suite`).
+- Linux/AppImage: extract it once —
+  `Glyvex.AI.Suite_<ver>_amd64.AppImage --appimage-extract` — and use the
+  binaries under `squashfs-root/usr/lib/Glyvex AI Suite/resources/`:
+  `glyvex-cli/glyvex-cli` (this client) and `glyvex-backend/glyvex-backend`
+  (the server itself, for a machine without GUI). A minimal headless server
+  unit:
+
+  ```ini
+  # /etc/systemd/system/glyvex-suite.service  (after: mv squashfs-root /opt/glyvex-suite)
+  [Unit]
+  Description=Glyvex AI Suite (headless backend)
+  After=network.target
+
+  [Service]
+  Environment=GLYVEX_DATA_DIR=/opt/glyvex/data
+  ExecStart="/opt/glyvex-suite/usr/lib/Glyvex AI Suite/resources/glyvex-backend/glyvex-backend"
+
+  [Install]
+  WantedBy=multi-user.target
+  ```
+
+**From a repo checkout**, run it from the repo root with the same Python used
+for the backend:
 
 ```bash
 python -m backend.cli doctor          # backend reachable? which runtime? which hardware?

@@ -5,7 +5,9 @@
 #   [1/3] npm run build (frontend/dist)
 #   [2/3] PyInstaller onedir con backend/glyvex.spec -> backend/dist/glyvex-backend/
 #         + recorte de babel/locale-data (misma lista que build.ps1)
-#   [3/3] Smoke test: arranca el binario, espera /api/health + SPA, lo mata.
+#         + backend/glyvex-cli.spec -> backend/dist/glyvex-cli/ (CLI headless)
+#   [3/3] Smoke test: arranca el binario, espera /api/health + SPA, verifica
+#         glyvex-cli doctor contra él y lo mata.
 #
 # Uso (desde la raíz del repo, con el venv del proyecto activo o PY=/ruta/python):
 #   ./build-linux.sh                # build completo + smoke test
@@ -56,13 +58,17 @@ else
 fi
 [[ -f "${DIST_DIR}/index.html" ]] || { echo "Error: frontend/dist/index.html no existe (corré sin --skip-frontend)" >&2; exit 1; }
 
-echo "== [2/3] PyInstaller (onedir) =="
-# Los paths relativos del spec se resuelven desde backend/: se corre ahí.
+echo "== [2/3] PyInstaller (onedir: sidecar + glyvex-cli) =="
+# Los paths relativos de los specs se resuelven desde backend/: se corre ahí.
 (cd "${BACKEND_DIR}" && "${PY}" -m PyInstaller glyvex.spec --noconfirm)
+(cd "${BACKEND_DIR}" && "${PY}" -m PyInstaller glyvex-cli.spec --noconfirm)
 
 BUNDLE="${BACKEND_DIR}/dist/glyvex-backend"
 BIN="${BUNDLE}/glyvex-backend"
 [[ -x "${BIN}" ]] || { echo "Error: binario no generado: ${BIN}" >&2; exit 1; }
+CLI_BUNDLE="${BACKEND_DIR}/dist/glyvex-cli"
+CLI_BIN="${CLI_BUNDLE}/glyvex-cli"
+[[ -x "${CLI_BIN}" ]] || { echo "Error: binario no generado: ${CLI_BIN}" >&2; exit 1; }
 
 # babel/locale-data (28 MB, 1000+ .dat por locale; entra vía courlan/trafilatura
 # solo para formatear fechas): la app trabaja en en/es, el resto se recorta
@@ -78,6 +84,8 @@ if [[ -d "${LD}" ]]; then
 fi
 MB=$(du -sm "${BUNDLE}" | cut -f1)
 echo "    bundle: ${MB} MB (${BIN})"
+MBCLI=$(du -sm "${CLI_BUNDLE}" | cut -f1)
+echo "    glyvex-cli: ${MBCLI} MB (${CLI_BIN})"
 
 if [[ "${SKIP_SMOKE}" -eq 1 ]]; then
   echo "== [3/3] Smoke test: omitido (--skip-smoke)"
@@ -93,7 +101,7 @@ else
   PID=$!
   trap 'kill "${PID}" 2>/dev/null || true; rm -rf "${SMOKE_DATA}"' EXIT
   OK=1
-  "${PY}" - "${SMOKE_DATA}" <<'PYEOF' || OK=0
+  GLYVEX_CLI_BIN="${CLI_BIN}" "${PY}" - "${SMOKE_DATA}" <<'PYEOF' || OK=0
 import os
 import re
 import sys
@@ -151,6 +159,19 @@ except Exception as exc:
 if len(spa) < 100:
     fail(f"SPA sospechosamente chica ({len(spa)} bytes)")
 print(f"    SPA {len(spa)} bytes")
+
+# Smoke de la CLI empaquetada: el binario que va al bundle contra el sidecar
+# recién levantado (doctor sale 0 solo si la API responde OK).
+cli = os.environ.get("GLYVEX_CLI_BIN")
+if not cli:
+    fail("GLYVEX_CLI_BIN no definido (glyvex-cli no fue construido)")
+import subprocess
+
+rc = subprocess.run([cli, "doctor", "--base-url", f"http://127.0.0.1:{port}"],
+                    capture_output=True, text=True, timeout=60)
+if rc.returncode != 0:
+    fail(f"glyvex-cli doctor falló (exit {rc.returncode}): {rc.stdout}\n{rc.stderr}")
+print("    glyvex-cli doctor OK")
 PYEOF
   kill "${PID}" 2>/dev/null || true
   wait "${PID}" 2>/dev/null || true

@@ -99,9 +99,35 @@ pasos y checkmarks en vivo:
 ## 4. CLI headless (opcional)
 
 Un cliente de terminal de la misma API local — útil por SSH a una máquina con
-la Suite corriendo y para scripting. Requiere la Suite ya en marcha y no
-agrega nada a instalar: corre desde la raíz del repo con el mismo Python del
-backend.
+la Suite corriendo y para scripting. Requiere la Suite ya en marcha.
+
+**Desde la app instalada hay un binario listo; sin Python ni repo:**
+
+- Windows: `resources\glyvex-cli\glyvex-cli.exe` dentro de la carpeta de
+  instalación (instalación por defecto por usuario: `%LOCALAPPDATA%\Programs\Glyvex AI Suite`).
+- Linux/AppImage: extraerlo una vez —
+  `Glyvex.AI.Suite_<ver>_amd64.AppImage --appimage-extract` — y usar los
+  binarios bajo `squashfs-root/usr/lib/Glyvex AI Suite/resources/`:
+  `glyvex-cli/glyvex-cli` (este cliente) y `glyvex-backend/glyvex-backend`
+  (el servidor en sí, para una máquina sin GUI). Unidad mínima de server
+  headless:
+
+  ```ini
+  # /etc/systemd/system/glyvex-suite.service  (después de: mv squashfs-root /opt/glyvex-suite)
+  [Unit]
+  Description=Glyvex AI Suite (backend headless)
+  After=network.target
+
+  [Service]
+  Environment=GLYVEX_DATA_DIR=/opt/glyvex/data
+  ExecStart="/opt/glyvex-suite/usr/lib/Glyvex AI Suite/resources/glyvex-backend/glyvex-backend"
+
+  [Install]
+  WantedBy=multi-user.target
+  ```
+
+**Desde un checkout del repo**, corre desde la raíz del repo con el mismo
+Python del backend:
 
 ```bash
 python -m backend.cli doctor          # ¿backend accesible? ¿qué runtime? ¿qué hardware?
