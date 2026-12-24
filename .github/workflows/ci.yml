@@ -3,7 +3,24 @@ name: CI
 on:
   push:
     branches: [main]
+    # QUOTA-1: los pushes que solo tocan docs no necesitan compilar ni testear.
+    # En diciembre ~1/3 de los runs de CI fueron docs-only (CHANGELOG, README,
+    # docs/, screenshots) y cada run completo cuesta ~10 min de runners privados.
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "screenshots/**"
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "screenshots/**"
+
+# QUOTA-1: si llegan varios pushes a main seguidos, el run viejo se cancela y
+# solo corre el ultimo (el resultado valido es el del estado final).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 # SEC2-23: permission minimo. CI solo lee el repo para build/tests; no necesita
 # writing en GITHUB_TOKEN. (Ojo YAML: `permissions: contents: read` en una linea
