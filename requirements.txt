@@ -11,7 +11,7 @@ fastapi>=0.165.1
 # se ven afectados. Retirar este cap cuando fastapi u opentelemetry publiquen el fix.
 opentelemetry-api<1.46
 uvicorn[standard]>=0.55.0
-python-multipart>=0.0.34
+python-multipart>=0.0.37
 pydantic>=2.14.4
 aiofiles>=25.1.0
 httpx>=0.29.0
