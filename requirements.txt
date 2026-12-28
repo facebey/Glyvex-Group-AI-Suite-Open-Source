@@ -31,7 +31,7 @@ psutil>=7.2.2
 # es no-op sin exporter); httpx2 (dependencia del SDK) es distribución separada
 # de httpx y convive sin conflicto. Evidencia: Files\Docs\design\
 # ag-2-mcp-server.md §7.
-mcp>=2.3.0
+mcp>=2.4.1
 
 # Extracción de adjuntos del chat (módulo M3). Todas puras Python y livianas:
 # si falta alguna, ese tipo de archivo se sigue adjuntando como "no
